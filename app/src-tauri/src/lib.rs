@@ -57,6 +57,8 @@ pub fn run() {
             commands::add_rule,
             commands::delete_rule,
             commands::spending_report,
+            commands::budget_report,
+            commands::set_budget,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Personal Finance app");

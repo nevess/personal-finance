@@ -140,6 +140,17 @@ pub async fn delete_rule(state: State<'_, AppState>, id: Uuid) -> CmdResult<dto:
 }
 
 #[tauri::command]
+pub async fn budget_report(state: State<'_, AppState>, query: dto::BudgetQuery) -> CmdResult<dto::BudgetReport> {
+    let today = chrono::Local::now().date_naive();
+    api::budget_report(store(&state)?, query, today).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn set_budget(state: State<'_, AppState>, request: dto::SetBudget) -> CmdResult<()> {
+    api::set_budget(store(&state)?, request).await.map_err(err)
+}
+
+#[tauri::command]
 pub async fn spending_report(state: State<'_, AppState>, query: dto::ReportQuery) -> CmdResult<dto::Report> {
     api::spending_report(store(&state)?, query).await.map_err(err)
 }

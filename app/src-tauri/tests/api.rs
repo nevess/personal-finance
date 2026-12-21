@@ -1,5 +1,8 @@
 //! The desktop command layer against a temporary SQLite database.
 
+// Amounts are written as euros_cents (70_00 = 70,00 €).
+#![allow(clippy::inconsistent_digit_grouping)]
+
 use chrono::NaiveDate;
 use pf_api as dto;
 use pf_desktop::api;
@@ -165,4 +168,61 @@ async fn archiving_a_category_stops_automatic_assignment() {
     api::delete_category(&store, dto::DeleteCategory { id: mine.id, reassign_to: Some(before.id) }).await.unwrap();
     assert!(api::list_categories(&store).await.unwrap().iter().all(|c| c.id != mine.id));
     assert!(api::delete_category(&store, dto::DeleteCategory { id: before.id, reassign_to: None }).await.is_err());
+}
+
+#[tokio::test]
+async fn budgets_through_the_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store(&sqlite_url(&dir.path().join("pf.db"))).await.unwrap();
+    let account = api::create_account(
+        &store,
+        dto::NewAccount {
+            name: "Conta".into(),
+            institution: "Banco".into(),
+            account_type: "current".into(),
+            currency: "EUR".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let txs = vec![
+        tx(2, -6_245, "COMPRA MB CARTAO **** 111* PINGO DOCE        1000-001 LISB"),
+        tx(3, -1_250, "COMPRA MB CARTAO **** 111* PASTELARIA EXEMPLO 3000-001 COIM"),
+    ];
+    let fps = fingerprints(account.id, &txs);
+    store
+        .record_import(NewImport {
+            account_id: account.id,
+            source: ImportSource::File,
+            file_name: None,
+            file_hash: None,
+            instance_id: Uuid::now_v7(),
+            currency: "EUR".into(),
+            rows: txs.into_iter().zip(fps).collect(),
+        })
+        .await
+        .unwrap();
+    api::categorise_all(&store).await.unwrap();
+    let cats = api::list_categories(&store).await.unwrap();
+    let food = cats.iter().find(|c| c.path == "Alimentação").unwrap().id;
+
+    let set = |amount| dto::SetBudget { category_id: food, from_month: "2026-12".into(), amount_minor: amount };
+    api::set_budget(&store, set(70_00)).await.unwrap();
+    let today = NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
+    let r = api::budget_report(&store, dto::BudgetQuery { month: "2026-12".into() }, today).await.unwrap();
+    assert_eq!(r.lines.len(), 1);
+    assert_eq!(
+        (r.lines[0].spent_minor, r.lines[0].status.as_str(), r.lines[0].since.as_str()),
+        (7_495, "over", "2026-12")
+    );
+    assert_eq!(r.elapsed, Some(1.0));
+
+    // Raising it from December changes December; removing from January keeps December.
+    api::set_budget(&store, set(100_00)).await.unwrap();
+    api::set_budget(&store, dto::SetBudget { from_month: "2027-01".into(), ..set(0) }).await.unwrap();
+    let dec = api::budget_report(&store, dto::BudgetQuery { month: "2026-12".into() }, today).await.unwrap();
+    assert_eq!((dec.lines[0].budget_minor, dec.lines[0].status.as_str()), (100_00, "ok"));
+    let jan = api::budget_report(&store, dto::BudgetQuery { month: "2027-01".into() }, today).await.unwrap();
+    assert!(jan.lines.is_empty());
+    assert!(api::budget_report(&store, dto::BudgetQuery { month: "dez".into() }, today).await.is_err());
 }

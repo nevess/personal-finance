@@ -56,6 +56,13 @@
     booking_date: date, amount_minor: amount, currency: "EUR", description: desc, operation_type: null,
     merchant, category_id: path ? cat(path).id : null, category: path, source,
   }));
+  const mockBudgets = [
+    { path: "Casa", amount: 35000, spent: 31934, avg: 22800 },
+    { path: "Alimentação", amount: 50000, spent: 51210, avg: 41040 },
+    { path: "Alimentação > Supermercado", amount: 30000, spent: 25000, avg: 24100 },
+    { path: "Transportes", amount: 15000, spent: 6000, avg: 12300 },
+    { path: "Subscrições", amount: 3000, spent: 2797, avg: 2797 },
+  ].map((b) => ({ category_id: cat(b.path).id, amount: b.amount, spent: b.spent, avg: b.avg }));
   const summary = { total: 8, manual: 1, transfers: 1, by_rule: 3, by_merchant: 0, uncategorised: 3, changed: 1 };
   const rules = [
     { id: uuid(5000), short_id: "00005000", priority: 100, field: "merchant", op: "equals", pattern: "QUINTA DO ZE",
@@ -152,6 +159,35 @@
     },
     add_rule: () => summary,
     delete_rule: () => summary,
+    budget_report: ({ query }) => {
+      const elapsed = query.month === "2026-12" ? 21 / 31 : null;
+      const status = (b, s, e) => (s > b ? "over" : s * 10 >= b * 9 || (e != null && s > 0 && s * 10 > e * 11) ? "warning" : "ok");
+      const lines = mockBudgets.map((b) => {
+        const c = cats.find((x) => x.id === b.category_id);
+        const expected = elapsed == null ? null : Math.round(b.amount * elapsed);
+        const spent = query.month === "2026-12" ? b.spent : Math.round(b.spent * 0.8);
+        return { category_id: c.id, path: c.path, depth: c.depth, budget_minor: b.amount, spent_minor: spent,
+          expected_minor: expected, average_minor: b.avg, since: "2026-10", status: status(b.amount, spent, expected) };
+      });
+      const top = lines.filter((l) => l.depth === 0);
+      return { month: query.month, elapsed, lines, average_months: 3,
+        total_budget_minor: top.reduce((a, l) => a + l.budget_minor, 0),
+        total_spent_minor: top.reduce((a, l) => a + l.spent_minor, 0),
+        unbudgeted: [
+          { category_id: cat("Compras").id, path: "Compras", spent_minor: 46123, average_minor: 15040 },
+          { category_id: cat("Lazer").id, path: "Lazer", spent_minor: 15234, average_minor: 7945 },
+        ].filter((u) => !mockBudgets.some((b) => b.category_id === u.category_id)),
+        uncategorised_spent_minor: 18207 };
+    },
+    set_budget: ({ request }) => {
+      const i = mockBudgets.findIndex((b) => b.category_id === request.category_id);
+      if (request.amount_minor === 0) { if (i >= 0) mockBudgets.splice(i, 1); return null; }
+      if (i >= 0) mockBudgets[i].amount = request.amount_minor;
+      else mockBudgets.push({ category_id: request.category_id, amount: request.amount_minor, spent: 0, avg: 0 });
+      const order = cats.map((c) => c.id);
+      mockBudgets.sort((a, b) => order.indexOf(a.category_id) - order.indexOf(b.category_id));
+      return null;
+    },
     spending_report: () => ({ months, rows: reportRows, uncategorised, uncategorised_count: 23,
       total_spending: total, income: [301200, 298700, 310400, 299900, 305500, 448917] }),
   };

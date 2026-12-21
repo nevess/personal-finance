@@ -272,6 +272,61 @@ pub struct ReportRow {
     pub total: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BudgetQuery {
+    /// "YYYY-MM"
+    pub month: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BudgetLine {
+    pub category_id: Uuid,
+    pub path: String,
+    pub depth: usize,
+    pub budget_minor: i64,
+    pub spent_minor: i64,
+    /// What an even pace would have spent by today (current month only).
+    pub expected_minor: Option<i64>,
+    /// Average of the previous months.
+    pub average_minor: i64,
+    /// "YYYY-MM" this amount has applied since.
+    pub since: String,
+    /// ok, warning, over.
+    pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnbudgetedLine {
+    pub category_id: Uuid,
+    pub path: String,
+    pub spent_minor: i64,
+    pub average_minor: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BudgetReport {
+    /// "YYYY-MM"
+    pub month: String,
+    /// Share of the month gone by, when it is the current month.
+    pub elapsed: Option<f64>,
+    pub lines: Vec<BudgetLine>,
+    pub total_budget_minor: i64,
+    pub total_spent_minor: i64,
+    pub unbudgeted: Vec<UnbudgetedLine>,
+    pub uncategorised_spent_minor: i64,
+    /// How many previous months "average" covers.
+    pub average_months: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetBudget {
+    pub category_id: Uuid,
+    /// "YYYY-MM": the amount applies from this month on.
+    pub from_month: String,
+    /// Monthly amount in minor units; 0 removes the budget from that month.
+    pub amount_minor: i64,
+}
+
 /// Formats minor units the Portuguese way: `-1.234,56`. Same output as
 /// `pf_domain::money::format_minor`, kept here so the UI doesn't depend on
 /// the domain crate.

@@ -70,6 +70,14 @@ Then categorise what the defaults didn't:
 ```
 
 `set-category` remembers the merchant for next time, and `--rule` also creates a rule.
+
+Monthly budgets per category (they include sub-categories; a change applies from the given month on):
+
+```powershell
+.\target\debug\pf.exe budget set Supermercado 300
+.\target\debug\pf.exe budget list
+.\target\debug\pf.exe budget remove Supermercado --from 2027-01
+```
 `pf category list` and `pf rule list --all` show the tree and the rules.
 
 `-f` takes a bundled format (`novobanco`, `bancobest`) or a path to your own format file

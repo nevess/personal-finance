@@ -91,6 +91,7 @@ rule(id, priority, name, enabled, builtin,
      pattern, amount_min, amount_max, direction[debit|credit|any], account_id NULL,
      category_id, created_from_txn_id NULL, version, updated_at)
 merchant_memory(merchant PK, category_id, hits, updated_at)
+budget(id, category_id, amount_minor, valid_from, version, ...)   -- UNIQUE(category_id, valid_from)
 ```
 
 ## 5. Categorisation design
@@ -191,4 +192,14 @@ Next step: get one sample export (CSV/XLSX) from each bank, anonymised, and writ
 
    *Category editing rules:* a sub-category always has its parent's kind (changing a top-level kind cascades; a moved category adopts its new parent's); no cycles; sibling names unique (case/accent-insensitive). Archiving cascades to sub-categories and means "no longer assigned automatically": rules and merchant memories pointing to an archived category are skipped by re-categorisation, while manual choices and history stay. Restoring also restores the ancestors. Built-in categories can be renamed, moved and archived but not deleted (the startup sync would re-create them, since it inserts missing default ids). Deleting a category of mine moves its transactions, rules and merchant memories to a chosen category (merge), or leaves the transactions uncategorised and drops the rules. Edits carry the row `version`, so a change made meanwhile on another instance is reported as a conflict instead of being overwritten.
 5. **M4 — Shared DB polish:** LISTEN/NOTIFY refresh, conflict handling, connection settings UI.
-6. Later: Open Banking sync, suggestions (ML/LLM), budgets, net worth, e-Fatura view.
+6. **Budgets:** ✅ a monthly limit per expense category (see §11). CLI `pf budget list/set/remove`; a Budgets page in the app.
+7. Later: Open Banking sync, suggestions (ML/LLM), net worth, e-Fatura view.
+
+## 11. Budgets
+
+- **Model:** a `budget` row sets a category's monthly amount from `valid_from` (first of a month) until the category's next row. Changing a budget adds/updates the row for the chosen month, so earlier months keep the amount they had; amount 0 means "no budget from this month". Only expense categories (enforced in storage). Deleting a category deletes its budgets (FK cascade).
+- **Spent:** money out minus refunds in the category *and its sub-categories*, for categories of kind expense. Transfers, income and ignored categories never count. Uncategorised spending is shown apart.
+- **Nesting:** a parent and a child can both have budgets; the parent's spending includes the child's, and totals count only the top-most budget of each branch.
+- **Status:** over (spent > budget); warning when at ≥ 90%, or — in the current month — spending more than 10% above an even pace (`budget × share of the month gone`); otherwise ok. The UI shows the pace marker and always pairs the status colour (reserved status palette) with an icon and a label.
+- **Usual:** the average of the previous 3 months, shown per budget and for top-level categories without a budget, where it also pre-fills a suggested amount (rounded up to 10 €).
+- **Not done:** rollover of unspent amounts, yearly/irregular budgets, budget history chart, budgets for income.

@@ -4,6 +4,7 @@
 mod m20261220_000001_initial;
 mod m20261221_000001_operation_type;
 mod m20261221_000002_categorisation;
+mod m20261221_000003_budgets;
 
 use sea_orm_migration::prelude::*;
 
@@ -16,6 +17,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261220_000001_initial::Migration),
             Box::new(m20261221_000001_operation_type::Migration),
             Box::new(m20261221_000002_categorisation::Migration),
+            Box::new(m20261221_000003_budgets::Migration),
         ]
     }
 }

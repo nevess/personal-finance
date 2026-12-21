@@ -1,3 +1,4 @@
+mod budget;
 mod cats;
 mod output;
 
@@ -56,6 +57,9 @@ enum Command {
     Categorise,
     /// Spending by category per month
     Report(cats::ReportArgs),
+    /// Monthly budgets per category
+    #[command(subcommand)]
+    Budget(budget::BudgetCmd),
 }
 
 #[derive(Subcommand)]
@@ -212,6 +216,7 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Rule(cmd) => cats::rule(&ctx.open_store().await?, cmd).await?,
         Command::Categorise => print_summary(&pf_service::categorise::categorise_all(&ctx.open_store().await?).await?),
         Command::Report(args) => cats::report(&ctx.open_store().await?, args).await?,
+        Command::Budget(cmd) => budget::run(&ctx.open_store().await?, cmd).await?,
     }
     Ok(())
 }

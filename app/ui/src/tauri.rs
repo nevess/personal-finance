@@ -97,6 +97,12 @@ pub async fn add_rule(draft: RuleDraft) -> Result<CategoriseSummary, String> {
 pub async fn delete_rule(id: Uuid) -> Result<CategoriseSummary, String> {
     call("delete_rule", Some(("id", &id))).await
 }
+pub async fn budget_report(query: BudgetQuery) -> Result<BudgetReport, String> {
+    call("budget_report", Some(("query", &query))).await
+}
+pub async fn set_budget(request: SetBudget) -> Result<(), String> {
+    call("set_budget", Some(("request", &request))).await
+}
 pub async fn spending_report(query: ReportQuery) -> Result<Report, String> {
     call("spending_report", Some(("query", &query))).await
 }

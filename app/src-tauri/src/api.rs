@@ -10,10 +10,10 @@ use pf_api as dto;
 use pf_categoriser::fold;
 use pf_domain::defaults::PATH_SEPARATOR;
 use pf_domain::{AccountType, CategoryKind, Direction, MatchField, MatchOp};
-use pf_service::categories;
 use pf_service::categorise::{self, CategoriseSummary};
 use pf_service::import::{ImportReport, ImportRequest, import_file as service_import, load_format};
 use pf_service::report::spending_report as service_report;
+use pf_service::{budgets, categories};
 use pf_storage::{CategoryUpdate, NewAccount, NewCategory, NewRule, Store, TxFilter, short_id};
 use uuid::Uuid;
 
@@ -316,6 +316,51 @@ pub async fn delete_rule(store: &Store, id: Uuid) -> Result<dto::CategoriseSumma
         store.delete_rule(rule.id).await?;
     }
     categorise_all(store).await
+}
+
+fn parse_month(text: &str) -> Result<NaiveDate> {
+    NaiveDate::parse_from_str(&format!("{text}-01"), "%Y-%m-%d").with_context(|| format!("'{text}' is not YYYY-MM"))
+}
+
+pub async fn budget_report(store: &Store, q: dto::BudgetQuery, today: NaiveDate) -> Result<dto::BudgetReport> {
+    let r = budgets::budget_report(store, parse_month(&q.month)?, today).await?;
+    Ok(dto::BudgetReport {
+        month: r.month.format("%Y-%m").to_string(),
+        elapsed: r.elapsed,
+        lines: r
+            .lines
+            .into_iter()
+            .map(|l| dto::BudgetLine {
+                category_id: l.category_id,
+                path: l.path,
+                depth: l.depth,
+                budget_minor: l.budget_minor,
+                spent_minor: l.spent_minor,
+                expected_minor: l.expected_minor,
+                average_minor: l.average_minor,
+                since: l.since.format("%Y-%m").to_string(),
+                status: l.status.as_str().to_owned(),
+            })
+            .collect(),
+        total_budget_minor: r.total_budget_minor,
+        total_spent_minor: r.total_spent_minor,
+        unbudgeted: r
+            .unbudgeted
+            .into_iter()
+            .map(|u| dto::UnbudgetedLine {
+                category_id: u.category_id,
+                path: u.path,
+                spent_minor: u.spent_minor,
+                average_minor: u.average_minor,
+            })
+            .collect(),
+        uncategorised_spent_minor: r.uncategorised_spent_minor,
+        average_months: budgets::AVERAGE_MONTHS,
+    })
+}
+
+pub async fn set_budget(store: &Store, req: dto::SetBudget) -> Result<()> {
+    budgets::set_budget(store, req.category_id, parse_month(&req.from_month)?, req.amount_minor.abs()).await
 }
 
 pub async fn spending_report(store: &Store, q: dto::ReportQuery) -> Result<dto::Report> {

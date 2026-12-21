@@ -135,7 +135,7 @@ button.small { padding: 3px 9px; font-size: 13px; }
 input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
-.filters.tight { margin: 0; flex-wrap: nowrap; }
+.filters.tight { margin: 0; flex-wrap: nowrap; white-space: nowrap; }
 .filters input[type="search"] { min-width: 240px; }
 .filter-category { display: flex; gap: 8px; align-items: center; }
 label.inline { display: inline-flex; gap: 6px; align-items: center; color: var(--ink-2); }
@@ -160,7 +160,7 @@ table.data td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical
 table.data tbody tr:hover { background: var(--surface-2); }
 table.data.compact td { padding: 4px 8px; }
 table.data tr.disabled td { opacity: 0.5; }
-.num { text-align: right; white-space: nowrap; }
+.num, table.data th.num { text-align: right; white-space: nowrap; }
 .date { white-space: nowrap; color: var(--ink-2); }
 .account { white-space: nowrap; color: var(--ink-2); max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
 /* The description takes whatever width is left and truncates, so the
@@ -254,3 +254,38 @@ table.report tr.income-row td { color: var(--pos); }
 .delete-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 button.danger { color: var(--error); border-color: var(--error); }
 button.danger.armed { background: var(--error); color: #ffffff; }
+
+/* Budgets: status colours are reserved for state and always come with an icon + label. */
+:root { --status-good: #0aac23; --status-warning: #fbb315; --status-critical: #dc3c3d; --meter-track: #ececec; }
+@media (prefers-color-scheme: dark) { :root { --meter-track: #2c2c2c; } }
+.budget-list { list-style: none; margin: 0; padding: 0; }
+.budget-row { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.budget-row:last-child { border-bottom: 0; }
+.budget-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.budget-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.budget-figures { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.status-chip {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink);
+  border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px 1px 4px; white-space: nowrap;
+}
+.status-icon {
+  display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
+  font-size: 10px; font-weight: 700; color: #ffffff;
+}
+.status-chip.ok .status-icon { background: var(--status-good); }
+.status-chip.warning .status-icon { background: var(--status-warning); color: #0b0b0b; }
+.status-chip.over .status-icon { background: var(--status-critical); }
+.meter { position: relative; height: 8px; border-radius: 4px; background: var(--meter-track); overflow: visible; }
+.meter-fill { height: 100%; border-radius: 4px; min-width: 2px; }
+.meter-fill.ok { background: var(--status-good); }
+.meter-fill.warning { background: var(--status-warning); }
+.meter-fill.over { background: var(--status-critical); }
+.meter-pace { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink-2); border-radius: 1px; }
+.budget-foot {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 6px;
+  font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums;
+}
+.budget-actions { margin-left: auto; display: inline-flex; gap: 6px; align-items: center; }
+.amount-input { width: 110px; padding: 3px 8px; }
+.negative { color: var(--error); }
+@media (forced-colors: active) { .meter-fill { background: Highlight; } .meter { border: 1px solid CanvasText; } }
