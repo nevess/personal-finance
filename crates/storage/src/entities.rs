@@ -206,3 +206,55 @@ pub mod merchant_memory {
 
     impl ActiveModelBehavior for ActiveModel {}
 }
+
+pub mod bank_connection {
+    use sea_orm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "bank_connection")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: Uuid,
+        pub bank_name: String,
+        pub bank_country: String,
+        #[sea_orm(unique)]
+        pub auth_state: Option<String>,
+        pub session_id: Option<String>,
+        pub valid_until: Option<DateTimeUtc>,
+        pub created_at: DateTimeUtc,
+        pub updated_at: DateTimeUtc,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
+
+pub mod bank_account {
+    use sea_orm::entity::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "bank_account")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: Uuid,
+        pub connection_id: Uuid,
+        pub identification_hash: String,
+        pub uid: Option<String>,
+        pub name: String,
+        pub iban_masked: Option<String>,
+        pub currency: String,
+        #[sea_orm(unique)]
+        pub account_id: Option<Uuid>,
+        pub last_synced_at: Option<DateTimeUtc>,
+        pub next_sync_at: Option<DateTimeUtc>,
+        #[sea_orm(column_type = "Text", nullable)]
+        pub last_error: Option<String>,
+    }
+
+    #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+    pub enum Relation {}
+
+    impl ActiveModelBehavior for ActiveModel {}
+}

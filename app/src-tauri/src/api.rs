@@ -5,15 +5,17 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use chrono::NaiveDate;
+use chrono::{Local, NaiveDate, Utc};
 use pf_api as dto;
 use pf_categoriser::fold;
 use pf_domain::defaults::PATH_SEPARATOR;
 use pf_domain::{AccountType, CategoryKind, Direction, MatchField, MatchOp};
+use pf_openbanking::BankId;
 use pf_service::categorise::{self, CategoriseSummary};
+use pf_service::config::{AppConfig, BankSyncConfig, ConfigPaths};
 use pf_service::import::{ImportReport, ImportRequest, import_file as service_import, load_format};
 use pf_service::report::spending_report as service_report;
-use pf_service::{budgets, categories};
+use pf_service::{bank, budgets, categories};
 use pf_storage::{CategoryUpdate, NewAccount, NewCategory, NewRule, Store, TxFilter, short_id};
 use uuid::Uuid;
 
@@ -381,5 +383,102 @@ pub async fn spending_report(store: &Store, q: dto::ReportQuery) -> Result<dto::
         uncategorised_count: r.uncategorised_count,
         total_spending: r.total_spending,
         income: r.income,
+    })
+}
+
+pub async fn bank_status(store: &Store, config: &AppConfig) -> Result<dto::BankStatus> {
+    let now = Utc::now();
+    let settings = match &config.bank_sync {
+        Some(s) => dto::BankSettings {
+            application_id: s.application_id.clone(),
+            private_key_file: s.private_key_file.display().to_string(),
+            redirect_url: s.redirect_url.clone(),
+        },
+        None => dto::BankSettings { redirect_url: bank::DEFAULT_REDIRECT_URL.into(), ..Default::default() },
+    };
+    let connections = bank::connections(store)
+        .await?
+        .into_iter()
+        .map(|c| dto::BankConnection {
+            id: c.id,
+            active: bank::is_active(&c, now),
+            valid_until: c.valid_until.map(|t| t.with_timezone(&Local).date_naive()),
+            bank: c.bank_name,
+            accounts: c
+                .accounts
+                .into_iter()
+                .map(|a| dto::BankAccount {
+                    id: a.id,
+                    name: a.name,
+                    iban_masked: a.iban_masked,
+                    currency: a.currency,
+                    account_id: a.account_id,
+                    shared: a.uid.is_some(),
+                    last_synced_at: a.last_synced_at.map(|t| t.with_timezone(&Local).naive_local()),
+                    last_error: a.last_error,
+                })
+                .collect(),
+        })
+        .collect();
+    Ok(dto::BankStatus { configured: config.bank_sync.is_some(), settings, connections })
+}
+
+pub fn save_bank_settings(paths: &ConfigPaths, s: dto::BankSettings) -> Result<()> {
+    bank::save_settings(
+        paths,
+        BankSyncConfig {
+            application_id: s.application_id,
+            private_key_file: s.private_key_file.trim().into(),
+            redirect_url: s.redirect_url,
+            api_url: None,
+        },
+    )
+}
+
+pub async fn list_banks(config: &AppConfig, country: &str) -> Result<Vec<String>> {
+    let (_, client) = bank::client(config)?;
+    Ok(bank::available_banks(&client, country).await?.into_iter().map(|b| b.id.name).collect())
+}
+
+/// Returns the address of the bank's consent page.
+pub async fn connect_bank(store: &Store, config: &AppConfig, request: dto::ConnectBank) -> Result<String> {
+    let (settings, client) = bank::client(config)?;
+    match request {
+        dto::ConnectBank::New { bank: name, country } => {
+            bank::start_connection(store, &client, settings, &BankId { name, country }).await
+        }
+        dto::ConnectBank::Renew { id } => bank::renew_connection(store, &client, settings, id).await,
+    }
+}
+
+pub async fn finish_bank_connection(store: &Store, config: &AppConfig, address: &str) -> Result<()> {
+    let (_, client) = bank::client(config)?;
+    bank::finish_connection(store, &client, address).await.map(|_| ())
+}
+
+pub async fn link_bank_account(store: &Store, request: dto::LinkBankAccount) -> Result<()> {
+    Ok(store.link_bank_account(request.bank_account_id, request.account_id).await?)
+}
+
+/// `false` if the consent couldn't be ended at the bank.
+pub async fn disconnect_bank(store: &Store, config: &AppConfig, id: Uuid) -> Result<bool> {
+    let client = bank::client(config).ok().map(|(_, client)| client);
+    bank::disconnect(store, client.as_ref(), id).await
+}
+
+/// Without `force`, only accounts that are due; does nothing if bank sync
+/// isn't set up on this computer.
+pub async fn sync_banks(store: &Store, config: &AppConfig, force: bool) -> Result<dto::BankSyncResult> {
+    if config.bank_sync.is_none() && !force {
+        return Ok(dto::BankSyncResult::default());
+    }
+    let (_, client) = bank::client(config)?;
+    let report = bank::sync(store, &client, config.instance_id, force).await?;
+    let synced = || report.accounts.iter().filter_map(|a| a.result.as_ref().ok());
+    Ok(dto::BankSyncResult {
+        accounts: report.accounts.len(),
+        failed: report.accounts.len() - synced().count(),
+        inserted: report.inserted(),
+        skipped: synced().map(|s| s.skipped).sum(),
     })
 }

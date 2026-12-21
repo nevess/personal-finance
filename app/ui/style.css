@@ -289,3 +289,9 @@ button.danger.armed { background: var(--error); color: #ffffff; }
 .amount-input { width: 110px; padding: 3px 8px; }
 .negative { color: var(--error); }
 @media (forced-colors: active) { .meter-fill { background: Highlight; } .meter { border: 1px solid CanvasText; } }
+
+/* Bank sync */
+.steps { margin: 0 0 14px; padding-left: 20px; }
+.steps li { margin: 4px 0; }
+.card-head .buttons { margin-top: 0; }
+code.wrap { overflow-wrap: anywhere; }

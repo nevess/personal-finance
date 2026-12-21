@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 pf-domain.workspace = true
 pf-importers.workspace = true
+pf-openbanking.workspace = true
 pf-service.workspace = true
 pf-storage.workspace = true
 anyhow.workspace = true

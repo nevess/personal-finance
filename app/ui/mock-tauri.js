@@ -87,7 +87,47 @@
   const uncategorised = [9500, 6200, 12000, 8000, 15000, 18207];
   const total = months.map((_, m) => reportRows.reduce((a, r) => a + r.per_month[m], 0) + uncategorised[m]);
 
+  // Bank sync: one connection whose access ended, to see that state too.
+  const bank = {
+    configured: true,
+    settings: { application_id: uuid(7000), private_key_file: "C:\\Users\\exemplo\\enablebanking.pem",
+      redirect_url: "https://localhost/personal-finance" },
+    connections: [
+      { id: uuid(7001), bank: "Novo Banco", active: true, valid_until: "2027-06-15", accounts: [
+        { id: uuid(7002), name: "Conta Ordem", iban_masked: "…1234", currency: "EUR", account_id: accounts[0].id, shared: true,
+          last_synced_at: "2026-12-21T08:15:00", last_error: null },
+        { id: uuid(7003), name: "Conta Poupança", iban_masked: "…5678", currency: "EUR", account_id: null, shared: true,
+          last_synced_at: null, last_error: null } ] },
+      { id: uuid(7004), bank: "Banco Best", active: false, valid_until: "2026-12-19", accounts: [
+        { id: uuid(7005), name: "Conta Ordem", iban_masked: "…9012", currency: "EUR", account_id: accounts[1].id, shared: true,
+          last_synced_at: "2026-12-19T07:40:00", last_error: "Session is expired (EXPIRED_SESSION)" } ] },
+    ],
+  };
+  let renewing = null;
+
   const handlers = {
+    bank_status: () => bank,
+    save_bank_settings: ({ settings }) => { bank.settings = settings; bank.configured = true; return null; },
+    pick_key_file: () => "C:\\Users\\exemplo\\enablebanking.pem",
+    list_banks: () => ["Banco Best", "Banco CTT", "Novo Banco"],
+    connect_bank: ({ request }) => { renewing = request; return "https://bank.example/consent?mock"; },
+    finish_bank_connection: ({ address }) => {
+      if (!address.includes("code=")) throw "that isn't the address the bank sent you to: copy the whole address, including everything after the '?'";
+      const old = bank.connections.find((c) => c.id === renewing.id);
+      if (old) { old.active = true; old.valid_until = "2027-06-19"; old.accounts.forEach((a) => { a.last_error = null; }); }
+      else bank.connections.push({ id: uuid(nextId++), bank: renewing.bank, active: true, valid_until: "2027-06-19", accounts: [
+        { id: uuid(nextId++), name: "Conta Ordem", iban_masked: "…3456", currency: "EUR", account_id: null, shared: true,
+          last_synced_at: null, last_error: null } ] });
+      return null;
+    },
+    link_bank_account: ({ request }) => {
+      const all = bank.connections.flatMap((c) => c.accounts);
+      if (request.account_id && all.some((a) => a.account_id === request.account_id)) throw "that account is already linked to another bank account";
+      all.find((a) => a.id === request.bank_account_id).account_id = request.account_id;
+      return null;
+    },
+    disconnect_bank: ({ id }) => { bank.connections = bank.connections.filter((c) => c.id !== id); return true; },
+    sync_banks: ({ force }) => ({ accounts: force ? 1 : 0, failed: 0, inserted: 0, skipped: 0 }),
     app_info: () => ({ version: "0.1.0", database: "mock", backend: "Mock", instance_id: uuid(9), error: null }),
     list_accounts: () => accounts,
     create_account: ({ account }) => {

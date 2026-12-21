@@ -103,6 +103,33 @@ pub async fn budget_report(query: BudgetQuery) -> Result<BudgetReport, String> {
 pub async fn set_budget(request: SetBudget) -> Result<(), String> {
     call("set_budget", Some(("request", &request))).await
 }
+pub async fn bank_status() -> Result<BankStatus, String> {
+    call0("bank_status").await
+}
+pub async fn save_bank_settings(settings: BankSettings) -> Result<(), String> {
+    call("save_bank_settings", Some(("settings", &settings))).await
+}
+pub async fn pick_key_file() -> Result<Option<String>, String> {
+    call0("pick_key_file").await
+}
+pub async fn list_banks(country: &str) -> Result<Vec<String>, String> {
+    call("list_banks", Some(("country", &country))).await
+}
+pub async fn connect_bank(request: ConnectBank) -> Result<String, String> {
+    call("connect_bank", Some(("request", &request))).await
+}
+pub async fn finish_bank_connection(address: String) -> Result<(), String> {
+    call("finish_bank_connection", Some(("address", &address))).await
+}
+pub async fn link_bank_account(request: LinkBankAccount) -> Result<(), String> {
+    call("link_bank_account", Some(("request", &request))).await
+}
+pub async fn disconnect_bank(id: Uuid) -> Result<bool, String> {
+    call("disconnect_bank", Some(("id", &id))).await
+}
+pub async fn sync_banks(force: bool) -> Result<BankSyncResult, String> {
+    call("sync_banks", Some(("force", &force))).await
+}
 pub async fn spending_report(query: ReportQuery) -> Result<Report, String> {
     call("spending_report", Some(("query", &query))).await
 }

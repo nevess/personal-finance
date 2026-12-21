@@ -8,7 +8,7 @@ use pf_api as dto;
 use pf_desktop::api;
 use pf_domain::fingerprint::fingerprints;
 use pf_domain::{ImportSource, RawTransaction};
-use pf_service::config::{open_store, sqlite_url};
+use pf_service::config::{AppConfig, ConfigPaths, open_store, sqlite_url};
 use pf_storage::NewImport;
 use uuid::Uuid;
 
@@ -225,4 +225,27 @@ async fn budgets_through_the_commands() {
     let jan = api::budget_report(&store, dto::BudgetQuery { month: "2027-01".into() }, today).await.unwrap();
     assert!(jan.lines.is_empty());
     assert!(api::budget_report(&store, dto::BudgetQuery { month: "dez".into() }, today).await.is_err());
+}
+
+#[tokio::test]
+async fn bank_sync_before_and_after_setup() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = ConfigPaths { config_file: dir.path().join("config.toml"), default_db_file: dir.path().join("pf.db") };
+    let store = open_store(&sqlite_url(&paths.default_db_file)).await.unwrap();
+    let config = || AppConfig::load_or_create(&paths).unwrap();
+
+    let status = api::bank_status(&store, &config()).await.unwrap();
+    assert!(!status.configured && status.connections.is_empty());
+    assert!(status.settings.redirect_url.starts_with("https://"), "offers a default");
+    // The background sync stays quiet; asking for one explains the problem.
+    assert_eq!(api::sync_banks(&store, &config(), false).await.unwrap(), dto::BankSyncResult::default());
+    assert!(api::sync_banks(&store, &config(), true).await.is_err());
+
+    let key = concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/openbanking/tests/data/test-only-key.pem");
+    let settings = dto::BankSettings { application_id: "app".into(), private_key_file: key.into(), ..status.settings };
+    api::save_bank_settings(&paths, settings.clone()).unwrap();
+    let status = api::bank_status(&store, &config()).await.unwrap();
+    assert!(status.configured);
+    assert_eq!((&status.settings.application_id, status.problems()), (&settings.application_id, 0));
+    assert_eq!(api::sync_banks(&store, &config(), true).await.unwrap().accounts, 0);
 }

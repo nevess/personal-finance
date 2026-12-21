@@ -8,10 +8,15 @@ mod tauri;
 
 use std::time::Duration;
 
-use i18n::{Lang, Strings};
+use i18n::{Lang, Strings, fill};
 use leptos::mount::mount_to_body;
 use leptos::prelude::*;
-use pf_api::{Account, Category};
+use leptos::task::spawn_local;
+use pf_api::{Account, BankStatus, Category};
+
+/// How often to ask the backend whether a bank account is due for syncing.
+/// The backend decides; most of the time there is nothing to do.
+const SYNC_CHECK: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
@@ -23,10 +28,11 @@ pub enum Page {
     Report,
     Budgets,
     Accounts,
+    Bank,
 }
 
 impl Page {
-    const ALL: [Page; 8] = [
+    const ALL: [Page; 9] = [
         Page::Review,
         Page::Transactions,
         Page::Import,
@@ -35,6 +41,7 @@ impl Page {
         Page::Report,
         Page::Budgets,
         Page::Accounts,
+        Page::Bank,
     ];
 
     fn label(self, t: &Strings) -> &'static str {
@@ -47,6 +54,7 @@ impl Page {
             Page::Report => t.nav_report,
             Page::Budgets => t.nav_budgets,
             Page::Accounts => t.nav_accounts,
+            Page::Bank => t.nav_bank,
         }
     }
 }
@@ -60,6 +68,9 @@ pub struct AppCtx {
     pub data_version: RwSignal<u32>,
     pub categories: LocalResource<Result<Vec<Category>, String>>,
     pub accounts: LocalResource<Result<Vec<Account>, String>>,
+    pub bank: LocalResource<Result<BankStatus, String>>,
+    /// A bank sync is running.
+    pub syncing: RwSignal<bool>,
     /// (is_error, message)
     pub toast: RwSignal<Option<(bool, String)>>,
     toast_seq: RwSignal<u32>,
@@ -108,6 +119,48 @@ impl AppCtx {
     }
 }
 
+/// Fetches new transactions for the bank accounts that are due, or for all of
+/// them with `force` (asked by the user, so it always reports back).
+pub fn sync_banks(ctx: AppCtx, force: bool) {
+    if ctx.syncing.get_untracked() {
+        return;
+    }
+    ctx.syncing.set(true);
+    spawn_local(async move {
+        let result = tauri::sync_banks(force).await;
+        ctx.syncing.set(false);
+        let t = ctx.t();
+        match result {
+            Ok(r) => {
+                let mut message = Vec::new();
+                if r.inserted > 0 {
+                    message.push(fill(t.bank_synced, &[("n", &r.inserted)]));
+                } else if force && r.failed == 0 {
+                    message.push(t.bank_nothing_new.to_owned());
+                }
+                if r.skipped > 0 && (force || r.inserted > 0) {
+                    message.push(fill(t.bank_skipped, &[("n", &r.skipped)]));
+                }
+                if r.failed > 0 {
+                    message.push(fill(t.bank_failed, &[("n", &r.failed)]));
+                }
+                if !message.is_empty() {
+                    ctx.show(r.failed > 0, message.join(" "));
+                }
+                // Reloading discards unsaved picks, so only when needed.
+                if r.inserted > 0 {
+                    ctx.changed();
+                } else if r.accounts > 0 {
+                    ctx.bank.refetch();
+                }
+            }
+            Err(e) if force => ctx.error(e),
+            // Not asked for: the page shows the problem when opened.
+            Err(_) => {}
+        }
+    });
+}
+
 #[component]
 fn App() -> impl IntoView {
     let data_version = RwSignal::new(0u32);
@@ -124,11 +177,19 @@ fn App() -> impl IntoView {
             data_version.track();
             tauri::list_accounts()
         }),
+        bank: LocalResource::new(move || {
+            data_version.track();
+            tauri::bank_status()
+        }),
+        syncing: RwSignal::new(false),
         toast: RwSignal::new(None),
         toast_seq: RwSignal::new(0),
     };
     provide_context(ctx);
     Effect::new(move || lang.get().apply());
+
+    sync_banks(ctx, false);
+    set_interval(move || sync_banks(ctx, false), SYNC_CHECK);
 
     let info = LocalResource::new(tauri::app_info);
     let uncategorised = LocalResource::new(move || {
@@ -142,6 +203,10 @@ fn App() -> impl IntoView {
             let badge = move || match (page, uncategorised.get()) {
                 (Page::Review, Some(Ok(rows))) if !rows.is_empty() => {
                     Some(view! { <span class="badge">{rows.len()}</span> })
+                }
+                (Page::Bank, _) => {
+                    let problems = ctx.bank.get().and_then(Result::ok).map_or(0, |s| s.problems());
+                    (problems > 0).then(|| view! { <span class="badge">{problems}</span> })
                 }
                 _ => None,
             };
@@ -216,6 +281,7 @@ fn App() -> impl IntoView {
                         Page::Report => view! { <pages::ReportPage /> }.into_any(),
                         Page::Budgets => view! { <pages::BudgetsPage /> }.into_any(),
                         Page::Accounts => view! { <pages::AccountsPage /> }.into_any(),
+                        Page::Bank => view! { <pages::BankPage /> }.into_any(),
                     }
                 }}
             </main>

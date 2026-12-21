@@ -14,6 +14,23 @@ pub struct AppConfig {
     /// `None` = the local SQLite file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub database_url: Option<String>,
+    /// Automatic bank sync; `None` until it is set up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bank_sync: Option<BankSyncConfig>,
+}
+
+/// The Enable Banking application this installation uses. The private key
+/// itself stays in its own file and is never copied into the config or the
+/// database.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BankSyncConfig {
+    pub application_id: String,
+    pub private_key_file: PathBuf,
+    /// Must be one of the application's registered redirect addresses.
+    pub redirect_url: String,
+    /// Only to point at another server, e.g. in tests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_url: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -47,7 +64,7 @@ impl AppConfig {
                 .with_context(|| format!("reading {}", paths.config_file.display()))?;
             return toml::from_str(&text).with_context(|| format!("parsing {}", paths.config_file.display()));
         }
-        let config = Self { instance_id: Uuid::now_v7(), database_url: None };
+        let config = Self { instance_id: Uuid::now_v7(), database_url: None, bank_sync: None };
         config.save(paths)?;
         Ok(config)
     }

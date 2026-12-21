@@ -30,6 +30,7 @@ impl AppState {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // Same configuration as the CLI: PF_DATABASE_URL, then the config file.
             let state = tauri::async_runtime::block_on(AppState::open(std::env::var("PF_DATABASE_URL").ok()));
@@ -59,6 +60,15 @@ pub fn run() {
             commands::spending_report,
             commands::budget_report,
             commands::set_budget,
+            commands::bank_status,
+            commands::save_bank_settings,
+            commands::pick_key_file,
+            commands::list_banks,
+            commands::connect_bank,
+            commands::finish_bank_connection,
+            commands::link_bank_account,
+            commands::disconnect_bank,
+            commands::sync_banks,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Personal Finance app");

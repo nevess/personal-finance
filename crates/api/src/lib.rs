@@ -3,7 +3,7 @@
 //! sides can't drift apart. Enum-like values travel as their lowercase
 //! names ("expense", "merchant", "debit"...), as stored in the database.
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -393,4 +393,78 @@ mod tests {
         let json = format!("{:?}", r);
         assert!(json.contains("AlreadyImported"));
     }
+}
+
+/// The Enable Banking application used for bank sync.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BankSettings {
+    pub application_id: String,
+    pub private_key_file: String,
+    pub redirect_url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BankStatus {
+    /// Bank sync is set up on this computer.
+    pub configured: bool,
+    /// The saved settings, or defaults to start from.
+    pub settings: BankSettings,
+    pub connections: Vec<BankConnection>,
+}
+
+impl BankStatus {
+    /// How many things only the user can fix or should know about.
+    pub fn problems(&self) -> usize {
+        let failing = |c: &BankConnection| c.accounts.iter().filter(|a| a.last_error.is_some()).count();
+        self.connections.iter().map(|c| if c.active { failing(c) } else { 1 }).sum()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BankConnection {
+    pub id: Uuid,
+    pub bank: String,
+    /// `false`: the consent ended and has to be renewed.
+    pub active: bool,
+    pub valid_until: Option<NaiveDate>,
+    pub accounts: Vec<BankAccount>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BankAccount {
+    pub id: Uuid,
+    pub name: String,
+    pub iban_masked: Option<String>,
+    pub currency: String,
+    /// Our account that receives its transactions.
+    pub account_id: Option<Uuid>,
+    /// `false`: not part of the current consent.
+    pub shared: bool,
+    /// Local time.
+    pub last_synced_at: Option<NaiveDateTime>,
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ConnectBank {
+    New { bank: String, country: String },
+    Renew { id: Uuid },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkBankAccount {
+    pub bank_account_id: Uuid,
+    /// `None` stops syncing it.
+    pub account_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BankSyncResult {
+    /// Accounts tried; 0 when none was due.
+    pub accounts: usize,
+    pub failed: usize,
+    pub inserted: usize,
+    /// Transactions that can't be stored (other currency or incomplete).
+    pub skipped: usize,
 }

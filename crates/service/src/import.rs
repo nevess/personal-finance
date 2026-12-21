@@ -8,6 +8,7 @@ use pf_storage::{AccountRecord, ImportBatchRecord, ImportOutcome, NewImport, Sto
 use uuid::Uuid;
 
 use crate::categorise::{CategoriseSummary, categorise_all};
+use crate::dedup::drop_other_source_duplicates;
 
 pub struct ImportRequest<'a> {
     pub account: &'a AccountRecord,
@@ -58,7 +59,10 @@ pub async fn import_file(store: &Store, instance_id: Uuid, req: ImportRequest<'_
     }
 
     let fps = fingerprints(req.account.id, &parsed.transactions);
-    let outcome = store
+    let total = parsed.transactions.len();
+    let rows = parsed.transactions.into_iter().zip(fps).collect();
+    let rows = drop_other_source_duplicates(store, req.account.id, ImportSource::File, rows).await?.rows;
+    let mut outcome = store
         .record_import(NewImport {
             account_id: req.account.id,
             source: ImportSource::File,
@@ -66,9 +70,10 @@ pub async fn import_file(store: &Store, instance_id: Uuid, req: ImportRequest<'_
             file_hash: Some(file_hash),
             instance_id,
             currency: req.account.currency.clone(),
-            rows: parsed.transactions.into_iter().zip(fps).collect(),
+            rows,
         })
         .await?;
+    outcome.total = total;
     // New transactions get categorised straight away.
     let categorised = if outcome.inserted > 0 { Some(categorise_all(store).await?) } else { None };
     Ok(ImportReport::Imported { outcome, warnings: parsed.warnings, categorised })

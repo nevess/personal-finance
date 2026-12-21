@@ -2,10 +2,11 @@
 //! errors into strings for the UI.
 
 use pf_api as dto;
-use pf_service::config::redact_url;
+use pf_service::config::{AppConfig, ConfigPaths, redact_url};
 use pf_storage::Store;
 use tauri::State;
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
 use crate::{AppState, api};
@@ -153,4 +154,74 @@ pub async fn set_budget(state: State<'_, AppState>, request: dto::SetBudget) -> 
 #[tauri::command]
 pub async fn spending_report(state: State<'_, AppState>, query: dto::ReportQuery) -> CmdResult<dto::Report> {
     api::spending_report(store(&state)?, query).await.map_err(err)
+}
+
+/// Read again each time: bank sync can be set up while the app runs.
+fn config(state: &State<'_, AppState>) -> CmdResult<AppConfig> {
+    AppConfig::load_or_create(paths(state)?).map_err(err)
+}
+
+fn paths<'a>(state: &'a State<'_, AppState>) -> CmdResult<&'a ConfigPaths> {
+    state.ctx.as_ref().map(|c| &c.paths).ok_or_else(|| "the configuration couldn't be read".to_owned())
+}
+
+#[tauri::command]
+pub async fn bank_status(state: State<'_, AppState>) -> CmdResult<dto::BankStatus> {
+    api::bank_status(store(&state)?, &config(&state)?).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn save_bank_settings(state: State<'_, AppState>, settings: dto::BankSettings) -> CmdResult<()> {
+    api::save_bank_settings(paths(&state)?, settings).map_err(err)
+}
+
+/// Opens the native file picker. `None` if cancelled.
+#[tauri::command]
+pub async fn pick_key_file(app: tauri::AppHandle) -> CmdResult<Option<String>> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Choose the private key")
+        .add_filter("Private keys", &["pem", "key"])
+        .add_filter("All files", &["*"])
+        .blocking_pick_file();
+    picked.map(|p| p.into_path().map(|p| p.to_string_lossy().into_owned()).map_err(|e| e.to_string())).transpose()
+}
+
+#[tauri::command]
+pub async fn list_banks(state: State<'_, AppState>, country: String) -> CmdResult<Vec<String>> {
+    api::list_banks(&config(&state)?, &country).await.map_err(err)
+}
+
+/// Opens the bank's consent page in the browser and returns its address.
+#[tauri::command]
+pub async fn connect_bank(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    request: dto::ConnectBank,
+) -> CmdResult<String> {
+    let url = api::connect_bank(store(&state)?, &config(&state)?, request).await.map_err(err)?;
+    // If no browser opens, the UI still shows the address.
+    let _ = app.opener().open_url(&url, None::<&str>);
+    Ok(url)
+}
+
+#[tauri::command]
+pub async fn finish_bank_connection(state: State<'_, AppState>, address: String) -> CmdResult<()> {
+    api::finish_bank_connection(store(&state)?, &config(&state)?, &address).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn link_bank_account(state: State<'_, AppState>, request: dto::LinkBankAccount) -> CmdResult<()> {
+    api::link_bank_account(store(&state)?, request).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn disconnect_bank(state: State<'_, AppState>, id: Uuid) -> CmdResult<bool> {
+    api::disconnect_bank(store(&state)?, &config(&state)?, id).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn sync_banks(state: State<'_, AppState>, force: bool) -> CmdResult<dto::BankSyncResult> {
+    api::sync_banks(store(&state)?, &config(&state)?, force).await.map_err(err)
 }

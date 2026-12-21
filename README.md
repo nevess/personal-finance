@@ -10,6 +10,7 @@ transactions, import, rules, spending chart) and a CLI, both on SQLite or Postgr
 - automatic categorisation: a default Portuguese category tree and starter rules, your own
   rules, merchant memory, and detection of transfers between your accounts
 - a review flow and a monthly spending report
+- automatic bank sync through Enable Banking (see [Bank sync](#bank-sync))
 
 ## Layout
 
@@ -17,6 +18,7 @@ transactions, import, rules, spending chart) and a CLI, both on SQLite or Postgr
 |---|---|
 | `crates/domain` | Types, money parsing and formatting, dedup fingerprints. No IO. |
 | `crates/importers` | Bank export parsers. Reads CSV and Excel 2003 XML (what banks call `.xls`) into a table, then maps the columns using a TOML format. Bundled bank formats are in `presets/`. |
+| `crates/openbanking` | Client for the Enable Banking (PSD2) API, and the mapping of its transactions. |
 | `crates/categoriser` | Description normalisation, merchant extraction, the rule engine and transfer pairing. Pure, no IO. |
 | `crates/storage` | SeaORM entities, migrations, and the `Store` (SQLite + Postgres) |
 | `crates/service` | Use cases and config, shared by the CLI and the future Tauri app |
@@ -84,6 +86,35 @@ Monthly budgets per category (they include sub-categories; a change applies from
 (e.g. `samples\formats\generic-pt-debit-credit.toml` with `samples\sample-statement.csv`).
 
 Re-importing the same file, or an export with overlapping dates, never creates duplicates.
+
+## Bank sync
+
+Transactions can come straight from the banks through [Enable Banking](https://enablebanking.com),
+a licensed PSD2 service. Set it up once, in the app (Bank sync page) or with the CLI:
+
+1. At <https://enablebanking.com/cp/applications>, register a **production** application with the
+   redirect address `https://localhost/personal-finance`, then activate it by linking your own
+   accounts (restricted mode, for personal use). Keep the private key file (`.pem`).
+2. Enter the application id and the key file, connect a bank, and choose which account each bank
+   account goes into:
+
+```powershell
+.\target\debug\pf.exe bank setup --application-id <id> --private-key C:\path\to\key.pem
+.\target\debug\pf.exe bank available
+.\target\debug\pf.exe bank connect "<bank>"      # asks you to paste back the address you end up at
+.\target\debug\pf.exe bank list
+.\target\debug\pf.exe bank link <bank account id> "Novo Banco - Ordem"
+.\target\debug\pf.exe bank sync
+```
+
+After authorising, the browser goes to the redirect address, where nothing answers: the page fails
+to load, and that's expected. Its address is what you paste.
+
+While the desktop app is open, each account syncs every 6 hours (many banks allow 4 unattended
+requests a day). `pf bank sync --due` does the same from a scheduled task. Banks end the consent
+after a while (at most 180 days): the app then shows a badge, and "Renew access" keeps everything linked.
+
+Syncing and importing files can be mixed: a transaction that came from one isn't added by the other.
 
 ## Database
 
