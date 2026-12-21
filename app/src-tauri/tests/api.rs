@@ -99,3 +99,70 @@ async fn commands_end_to_end() {
     assert_eq!(report.total_spending, vec![6_245 + 1_250 + 2_000]);
     assert!(api::spending_report(&store, dto::ReportQuery { from: "dez".into(), months: 1 }).await.is_err());
 }
+
+#[tokio::test]
+async fn archiving_a_category_stops_automatic_assignment() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store(&sqlite_url(&dir.path().join("pf.db"))).await.unwrap();
+    let account = api::create_account(
+        &store,
+        dto::NewAccount {
+            name: "Conta".into(),
+            institution: "Banco".into(),
+            account_type: "current".into(),
+            currency: "EUR".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let txs = vec![tx(2, -6_245, "COMPRA MB CARTAO **** 111* PINGO DOCE        1000-001 LISB")];
+    let fps = fingerprints(account.id, &txs);
+    store
+        .record_import(NewImport {
+            account_id: account.id,
+            source: ImportSource::File,
+            file_name: None,
+            file_hash: None,
+            instance_id: Uuid::now_v7(),
+            currency: "EUR".into(),
+            rows: txs.into_iter().zip(fps).collect(),
+        })
+        .await
+        .unwrap();
+    api::categorise_all(&store).await.unwrap();
+
+    let market =
+        |cats: &[dto::Category]| cats.iter().find(|c| c.path == "Alimentação > Supermercado").cloned().unwrap();
+    let before = market(&api::list_categories(&store).await.unwrap());
+    assert_eq!((before.transactions, before.archived, before.builtin), (1, false, true));
+
+    let s = api::set_category_archived(&store, dto::ArchiveCategory { id: before.id, archived: true }).await.unwrap();
+    assert_eq!(s.uncategorised, 1, "the rule no longer assigns an archived category");
+    assert!(market(&api::list_categories(&store).await.unwrap()).archived);
+
+    api::set_category_archived(&store, dto::ArchiveCategory { id: before.id, archived: false }).await.unwrap();
+    assert_eq!(market(&api::list_categories(&store).await.unwrap()).transactions, 1);
+
+    // A user category: create, rename (with the right version), delete merging into another.
+    let mine =
+        api::create_category(&store, dto::NewCategory { name: "Casa de praia".into(), parent_id: None, kind: None })
+            .await
+            .unwrap();
+    let renamed = api::update_category(
+        &store,
+        dto::CategoryUpdate {
+            id: mine.id,
+            version: mine.version,
+            name: "Casa de férias".into(),
+            parent_id: None,
+            kind: "expense".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!((renamed.category.path.as_str(), renamed.summary), ("Casa de férias", None));
+    assert_eq!(api::category_usage(&store, mine.id).await.unwrap(), dto::CategoryUsage::default());
+    api::delete_category(&store, dto::DeleteCategory { id: mine.id, reassign_to: Some(before.id) }).await.unwrap();
+    assert!(api::list_categories(&store).await.unwrap().iter().all(|c| c.id != mine.id));
+    assert!(api::delete_category(&store, dto::DeleteCategory { id: before.id, reassign_to: None }).await.is_err());
+}

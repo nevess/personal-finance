@@ -88,14 +88,23 @@ fn facts<'a>(row: &'a CategorisationRow, n: &'a Normalised) -> Facts<'a> {
 /// Deterministic, so running it twice changes nothing the second time.
 pub async fn categorise_all(store: &Store) -> Result<CategoriseSummary> {
     let rows = store.categorisation_rows().await?;
-    let rules: Vec<RuleSpec> = store.list_rules().await?.iter().filter(|r| r.enabled).map(rule_spec).collect();
-    let engine = Engine::new(rules, store.merchant_memory().await?)
-        .map_err(|(id, e)| anyhow!("rule {} is invalid: {e}", short_id(id)))?;
-    let transfer_category = store
-        .list_categories()
+    // Archived categories are no longer assigned automatically: their rules
+    // and merchant memories are skipped (manual choices stay).
+    let categories = store.list_categories().await?;
+    let archived: std::collections::HashSet<Uuid> = categories.iter().filter(|c| c.archived).map(|c| c.id).collect();
+    let rules: Vec<RuleSpec> = store
+        .list_rules()
         .await?
-        .into_iter()
-        .find(|c| c.kind == CategoryKind::Transfer && c.parent_id.is_none())
+        .iter()
+        .filter(|r| r.enabled && !archived.contains(&r.category_id))
+        .map(rule_spec)
+        .collect();
+    let mut memory = store.merchant_memory().await?;
+    memory.retain(|_, category| !archived.contains(category));
+    let engine = Engine::new(rules, memory).map_err(|(id, e)| anyhow!("rule {} is invalid: {e}", short_id(id)))?;
+    let transfer_category = categories
+        .iter()
+        .find(|c| c.kind == CategoryKind::Transfer && c.parent_id.is_none() && !c.archived)
         .map(|c| c.id);
 
     let normalised: Vec<Normalised> = rows.iter().map(normalise).collect();

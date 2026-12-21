@@ -15,7 +15,28 @@
     ["Rendimentos", 0, "income"], ["Rendimentos > Salário", 1], ["Transferências", 0, "transfer"],
   ].map(([path, depth, kind], i) => ({
     id: uuid(100 + i), parent_id: null, name: path.split(" > ").pop(), path, depth, kind: kind || "expense",
+    archived: false, builtin: true, version: 1, transactions: (i * 7) % 5,
   }));
+  // Parent ids from the paths, then keep paths/depths/kinds right after edits.
+  for (const c of cats) {
+    const parentPath = c.path.split(" > ").slice(0, -1).join(" > ");
+    c.parent_id = parentPath ? cats.find((p) => p.path === parentPath).id : null;
+  }
+  let nextId = 200;
+  const relayout = () => {
+    const byId = Object.fromEntries(cats.map((c) => [c.id, c]));
+    const ordered = [];
+    const visit = (parent, depth, prefix, kind) => cats.filter((c) => c.parent_id === parent).forEach((c) => {
+      c.depth = depth;
+      c.path = prefix ? `${prefix} > ${c.name}` : c.name;
+      if (kind) c.kind = kind;
+      ordered.push(c);
+      visit(c.id, depth + 1, c.path, c.kind);
+    });
+    visit(null, 0, "", null);
+    cats.splice(0, cats.length, ...ordered);
+    return byId;
+  };
   const cat = (path) => cats.find((c) => c.path === path);
   const accounts = [
     { id: uuid(1), name: "Novo Banco - Ordem", institution: "Novo Banco", account_type: "current", currency: "EUR" },
@@ -81,6 +102,41 @@
       .filter((t) => !query.search || t.description.toLowerCase().includes(query.search.toLowerCase()))
       .filter((t) => !query.account_id || t.account_id === query.account_id),
     list_categories: () => cats,
+    create_category: ({ category }) => {
+      const parent = cats.find((c) => c.id === category.parent_id);
+      const c = { id: uuid(nextId++), parent_id: category.parent_id, name: category.name, path: "", depth: 0,
+        kind: parent ? parent.kind : (category.kind || "expense"), archived: false, builtin: false, version: 1, transactions: 0 };
+      cats.push(c);
+      relayout();
+      return c;
+    },
+    update_category: ({ update }) => {
+      const c = cats.find((x) => x.id === update.id);
+      if (c.version !== update.version) throw "this category was changed elsewhere in the meantime; reload and try again";
+      Object.assign(c, { name: update.name, parent_id: update.parent_id, kind: update.kind, version: c.version + 1 });
+      relayout();
+      return { category: c, summary: null };
+    },
+    category_usage: ({ id }) => {
+      const c = cats.find((x) => x.id === id);
+      return { transactions: c.transactions, manual: Math.min(1, c.transactions), rules: c.builtin ? 2 : 0,
+        merchants: 0, children: cats.filter((x) => x.parent_id === id).length };
+    },
+    set_category_archived: ({ request }) => {
+      const ids = new Set([request.id]);
+      let grew = true;
+      while (grew) { grew = false; for (const c of cats) if (ids.has(c.parent_id) && !ids.has(c.id)) { ids.add(c.id); grew = true; } }
+      if (!request.archived) { let p = cats.find((c) => c.id === request.id).parent_id; while (p) { ids.add(p); p = cats.find((c) => c.id === p).parent_id; } }
+      cats.forEach((c) => { if (ids.has(c.id)) { c.archived = request.archived; c.version++; } });
+      return summary;
+    },
+    delete_category: ({ request }) => {
+      const c = cats.find((x) => x.id === request.id);
+      if (c.builtin) throw "built-in categories can't be deleted; archive it instead";
+      if (cats.some((x) => x.parent_id === c.id)) throw "move or delete its sub-categories first";
+      cats.splice(cats.indexOf(c), 1);
+      return summary;
+    },
     set_category: ({ request }) => {
       const t = txs.find((x) => x.id === request.txn_id);
       const c = cats.find((x) => x.id === request.category_id);

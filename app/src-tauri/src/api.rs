@@ -9,11 +9,12 @@ use chrono::NaiveDate;
 use pf_api as dto;
 use pf_categoriser::fold;
 use pf_domain::defaults::PATH_SEPARATOR;
-use pf_domain::{AccountType, Direction, MatchField, MatchOp};
+use pf_domain::{AccountType, CategoryKind, Direction, MatchField, MatchOp};
+use pf_service::categories;
 use pf_service::categorise::{self, CategoriseSummary};
 use pf_service::import::{ImportReport, ImportRequest, import_file as service_import, load_format};
 use pf_service::report::spending_report as service_report;
-use pf_storage::{NewAccount, NewRule, Store, TxFilter, short_id};
+use pf_storage::{CategoryUpdate, NewAccount, NewCategory, NewRule, Store, TxFilter, short_id};
 use uuid::Uuid;
 
 /// Upper bound on rows sent to the UI in one list.
@@ -116,21 +117,64 @@ pub async fn import_file(store: &Store, instance_id: Uuid, req: dto::ImportReque
     })
 }
 
+fn category_dto(c: pf_storage::CategoryRecord, counts: &HashMap<Uuid, u64>) -> dto::Category {
+    dto::Category {
+        transactions: counts.get(&c.id).copied().unwrap_or(0),
+        id: c.id,
+        parent_id: c.parent_id,
+        name: c.name,
+        path: c.path,
+        depth: c.depth,
+        kind: c.kind.to_string(),
+        archived: c.archived,
+        builtin: c.builtin,
+        version: c.version,
+    }
+}
+
+/// All categories in tree order, archived ones included (flagged).
 pub async fn list_categories(store: &Store) -> Result<Vec<dto::Category>> {
-    Ok(store
-        .list_categories()
-        .await?
-        .into_iter()
-        .filter(|c| !c.archived)
-        .map(|c| dto::Category {
-            id: c.id,
-            parent_id: c.parent_id,
-            name: c.name,
-            path: c.path,
-            depth: c.depth,
-            kind: c.kind.to_string(),
-        })
-        .collect())
+    let counts = store.category_transaction_counts().await?;
+    Ok(store.list_categories().await?.into_iter().map(|c| category_dto(c, &counts)).collect())
+}
+
+async fn category_by_id(store: &Store, id: Uuid) -> Result<dto::Category> {
+    list_categories(store).await?.into_iter().find(|c| c.id == id).context("category not found")
+}
+
+pub async fn create_category(store: &Store, new: dto::NewCategory) -> Result<dto::Category> {
+    let kind = new.kind.as_deref().map(str::parse::<CategoryKind>).transpose()?;
+    let created =
+        categories::create_category(store, NewCategory { name: new.name, parent_id: new.parent_id, kind }).await?;
+    category_by_id(store, created.id).await
+}
+
+pub async fn update_category(store: &Store, u: dto::CategoryUpdate) -> Result<dto::CategoryUpdated> {
+    let (updated, summary_opt) = categories::update_category(
+        store,
+        CategoryUpdate { id: u.id, version: u.version, name: u.name, parent_id: u.parent_id, kind: u.kind.parse()? },
+    )
+    .await?;
+    Ok(dto::CategoryUpdated { category: category_by_id(store, updated.id).await?, summary: summary_opt.map(summary) })
+}
+
+pub async fn category_usage(store: &Store, id: Uuid) -> Result<dto::CategoryUsage> {
+    let u = store.category_usage(id).await?;
+    Ok(dto::CategoryUsage {
+        transactions: u.transactions,
+        manual: u.manual,
+        rules: u.rules,
+        merchants: u.merchants,
+        children: u.children,
+    })
+}
+
+pub async fn set_category_archived(store: &Store, req: dto::ArchiveCategory) -> Result<dto::CategoriseSummary> {
+    Ok(summary(categories::set_archived(store, req.id, req.archived).await?))
+}
+
+pub async fn delete_category(store: &Store, req: dto::DeleteCategory) -> Result<dto::CategoriseSummary> {
+    Ok(summary(categories::delete_category(store, req.id, req.reassign_to).await?))
 }
 
 pub async fn list_transactions(store: &Store, q: dto::TxQuery) -> Result<Vec<dto::Transaction>> {

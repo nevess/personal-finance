@@ -198,6 +198,45 @@ strings! {
     /// {name}
     account_created,
     database, db_backend, db_location, db_installation, db_version, db_postgres_hint,
+    // Categories
+    nav_categories,
+    categories_title,
+    categories_sub,
+    new_category,
+    show_archived,
+    select_category_hint,
+    edit_category,
+    field_name,
+    field_parent,
+    top_level,
+    field_kind,
+    kind_expense,
+    kind_income,
+    kind_transfer,
+    kind_ignore,
+    kind_inherited,
+    save_changes,
+    create,
+    cancel,
+    category_created,
+    category_saved,
+    usage,
+    archive_title,
+    archive_text,
+    restore_text,
+    archive,
+    restore,
+    archived_toast,
+    restored_toast,
+    delete_title,
+    delete_text,
+    move_to,
+    leave_uncategorised,
+    confirm_delete,
+    deleted_toast,
+    builtin_no_delete,
+    has_children,
+    tag_archived,
 }
 
 impl Strings {
@@ -281,6 +320,15 @@ impl Strings {
             "manual" => self.source_manual,
             "ml" => self.source_ml,
             _ => "",
+        }
+    }
+
+    pub fn kind_label(&self, code: &str) -> &'static str {
+        match code {
+            "income" => self.kind_income,
+            "transfer" => self.kind_transfer,
+            "ignore" => self.kind_ignore,
+            _ => self.kind_expense,
         }
     }
 

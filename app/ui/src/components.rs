@@ -26,8 +26,10 @@ pub fn CategorySelect(
                 {placeholder}
             </option>
             {move || {
+                let current = value.get();
                 ctx.categories()
                     .into_iter()
+                    .filter(|c| !c.archived || Some(c.id) == current)
                     .map(|c| {
                         let id = c.id;
                         let label = format!("{}{}", "\u{a0}\u{a0}\u{a0}\u{a0}".repeat(c.depth), c.name);

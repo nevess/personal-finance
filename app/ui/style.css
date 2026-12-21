@@ -226,3 +226,31 @@ table.report tr.income-row td { color: var(--pos); }
 @media (forced-colors: active) {
   .chart .segment { stroke: CanvasText; stroke-width: 1; }
 }
+
+/* Categories page */
+.split { display: grid; grid-template-columns: minmax(280px, 380px) 1fr; gap: 16px; align-items: start; }
+.tree-card { padding: 12px 8px; max-height: calc(100vh - 170px); overflow: auto; }
+.tree-card .card-head { padding: 0 8px 8px; gap: 8px; }
+.cat-tree { list-style: none; margin: 0; padding: 0; }
+.cat-row {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; cursor: pointer;
+}
+.cat-row:hover { background: var(--surface-2); }
+.cat-row.selected { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.cat-row.archived .cat-name { color: var(--ink-2); text-decoration: line-through; }
+.cat-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-count { color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; min-width: 2ch; text-align: right; }
+.cat-row .tag { margin-right: 0; }
+.editor-card { position: sticky; top: 0; }
+.editor-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.editor-head h2 { margin-bottom: 0; }
+.form-stack { display: flex; flex-direction: column; gap: 12px; max-width: 420px; margin-top: 8px; }
+.form-stack label { display: flex; flex-direction: column; gap: 4px; color: var(--ink-2); font-size: 13px; }
+.form-stack label > input, .form-stack label > select { color: var(--ink); font-size: 14px; }
+.hint { font-size: 12px; color: var(--ink-2); }
+.editor-section { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 14px; }
+.editor-section h3 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+.editor-section p { margin: 0 0 10px; max-width: 60ch; }
+.delete-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+button.danger { color: var(--error); border-color: var(--error); }
+button.danger.armed { background: var(--error); color: #ffffff; }

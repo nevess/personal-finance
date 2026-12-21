@@ -19,12 +19,14 @@ pub enum Page {
     Transactions,
     Import,
     Rules,
+    Categories,
     Report,
     Accounts,
 }
 
 impl Page {
-    const ALL: [Page; 6] = [Page::Review, Page::Transactions, Page::Import, Page::Rules, Page::Report, Page::Accounts];
+    const ALL: [Page; 7] =
+        [Page::Review, Page::Transactions, Page::Import, Page::Rules, Page::Categories, Page::Report, Page::Accounts];
 
     fn label(self, t: &Strings) -> &'static str {
         match self {
@@ -32,6 +34,7 @@ impl Page {
             Page::Transactions => t.nav_transactions,
             Page::Import => t.nav_import,
             Page::Rules => t.nav_rules,
+            Page::Categories => t.nav_categories,
             Page::Report => t.nav_report,
             Page::Accounts => t.nav_accounts,
         }
@@ -199,6 +202,7 @@ fn App() -> impl IntoView {
                         Page::Transactions => view! { <pages::TransactionsPage /> }.into_any(),
                         Page::Import => view! { <pages::ImportPage /> }.into_any(),
                         Page::Rules => view! { <pages::RulesPage /> }.into_any(),
+                        Page::Categories => view! { <pages::CategoriesPage /> }.into_any(),
                         Page::Report => view! { <pages::ReportPage /> }.into_any(),
                         Page::Accounts => view! { <pages::AccountsPage /> }.into_any(),
                     }

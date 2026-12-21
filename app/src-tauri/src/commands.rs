@@ -76,6 +76,40 @@ pub async fn list_categories(state: State<'_, AppState>) -> CmdResult<Vec<dto::C
 }
 
 #[tauri::command]
+pub async fn create_category(state: State<'_, AppState>, category: dto::NewCategory) -> CmdResult<dto::Category> {
+    api::create_category(store(&state)?, category).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn update_category(
+    state: State<'_, AppState>,
+    update: dto::CategoryUpdate,
+) -> CmdResult<dto::CategoryUpdated> {
+    api::update_category(store(&state)?, update).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn category_usage(state: State<'_, AppState>, id: Uuid) -> CmdResult<dto::CategoryUsage> {
+    api::category_usage(store(&state)?, id).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn set_category_archived(
+    state: State<'_, AppState>,
+    request: dto::ArchiveCategory,
+) -> CmdResult<dto::CategoriseSummary> {
+    api::set_category_archived(store(&state)?, request).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn delete_category(
+    state: State<'_, AppState>,
+    request: dto::DeleteCategory,
+) -> CmdResult<dto::CategoriseSummary> {
+    api::delete_category(store(&state)?, request).await.map_err(err)
+}
+
+#[tauri::command]
 pub async fn set_category(state: State<'_, AppState>, request: dto::SetCategory) -> CmdResult<dto::ManualResult> {
     api::set_category(store(&state)?, request).await.map_err(err)
 }

@@ -124,6 +124,61 @@ pub struct Category {
     pub depth: usize,
     /// expense, income, transfer, ignore.
     pub kind: String,
+    /// Hidden from pickers and not assigned automatically.
+    pub archived: bool,
+    /// A default category: can be edited and archived, not deleted.
+    pub builtin: bool,
+    /// For optimistic locking: send it back with an update.
+    pub version: i32,
+    /// Transactions directly in this category.
+    pub transactions: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewCategory {
+    pub name: String,
+    pub parent_id: Option<Uuid>,
+    /// For top-level categories; sub-categories take their parent's kind.
+    pub kind: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CategoryUpdate {
+    pub id: Uuid,
+    pub version: i32,
+    pub name: String,
+    pub parent_id: Option<Uuid>,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CategoryUpdated {
+    pub category: Category,
+    /// Set when the change re-ran automatic categorisation.
+    pub summary: Option<CategoriseSummary>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CategoryUsage {
+    pub transactions: u64,
+    pub manual: u64,
+    pub rules: u64,
+    pub merchants: u64,
+    pub children: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArchiveCategory {
+    pub id: Uuid,
+    pub archived: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeleteCategory {
+    pub id: Uuid,
+    /// Where its transactions, rules and remembered merchants go; `None`
+    /// leaves the transactions uncategorised.
+    pub reassign_to: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

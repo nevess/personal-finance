@@ -64,6 +64,21 @@ pub async fn list_transactions(query: TxQuery) -> Result<Vec<Transaction>, Strin
 pub async fn list_categories() -> Result<Vec<Category>, String> {
     call0("list_categories").await
 }
+pub async fn create_category(category: NewCategory) -> Result<Category, String> {
+    call("create_category", Some(("category", &category))).await
+}
+pub async fn update_category(update: CategoryUpdate) -> Result<CategoryUpdated, String> {
+    call("update_category", Some(("update", &update))).await
+}
+pub async fn category_usage(id: Uuid) -> Result<CategoryUsage, String> {
+    call("category_usage", Some(("id", &id))).await
+}
+pub async fn set_category_archived(request: ArchiveCategory) -> Result<CategoriseSummary, String> {
+    call("set_category_archived", Some(("request", &request))).await
+}
+pub async fn delete_category(request: DeleteCategory) -> Result<CategoriseSummary, String> {
+    call("delete_category", Some(("request", &request))).await
+}
 pub async fn set_category(request: SetCategory) -> Result<ManualResult, String> {
     call("set_category", Some(("request", &request))).await
 }

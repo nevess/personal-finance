@@ -27,6 +27,11 @@ pub struct CategoryRecord {
     pub depth: usize,
     pub irs_category: Option<String>,
     pub archived: bool,
+    /// One of the default categories: can be renamed, moved or archived,
+    /// but not deleted (the startup sync would bring it back).
+    pub builtin: bool,
+    /// For optimistic locking when editing.
+    pub version: i32,
 }
 
 #[derive(Debug, Clone)]
@@ -200,6 +205,8 @@ impl Store {
                     path: parts.join(PATH_SEPARATOR),
                     irs_category: m.irs_category.clone(),
                     archived: m.archived,
+                    builtin: defaults::CATEGORIES.iter().any(|d| d.id() == m.id),
+                    version: m.version,
                 });
                 visit(Some(m.id), models, path_of, records)?;
             }
@@ -231,10 +238,7 @@ impl Store {
     }
 
     pub async fn create_category(&self, new: NewCategory) -> Result<CategoryRecord> {
-        let name = new.name.trim();
-        if name.is_empty() || name.contains(PATH_SEPARATOR.trim()) {
-            return Err(StoreError::Invalid(format!("invalid category name '{}'", new.name)));
-        }
+        let name = valid_category_name(&new.name)?;
         let categories = self.list_categories().await?;
         let parent = match new.parent_id {
             Some(id) => Some(
@@ -245,10 +249,14 @@ impl Store {
             ),
             None => None,
         };
+        if parent.is_some_and(|p| p.archived) {
+            return Err(StoreError::Invalid("the parent category is archived".into()));
+        }
         if categories.iter().any(|c| c.parent_id == new.parent_id && fold_key(&c.name) == fold_key(name)) {
             return Err(StoreError::Conflict(format!("category '{name}' already exists there")));
         }
-        let kind = new.kind.or(parent.map(|p| p.kind)).unwrap_or(CategoryKind::Expense);
+        // A sub-category always has its parent's kind.
+        let kind = parent.map(|p| p.kind).or(new.kind).unwrap_or(CategoryKind::Expense);
         let now = Utc::now();
         let sort = categories.len() as i32 + 1000;
         let model = category::ActiveModel {
@@ -469,7 +477,15 @@ fn resolve_id(key: &str, ids: &[Uuid], what: &str) -> Result<Uuid> {
     }
 }
 
-fn fold_key(s: &str) -> String {
+pub(crate) fn valid_category_name(name: &str) -> Result<&str> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.contains(PATH_SEPARATOR.trim()) || trimmed.chars().count() > 80 {
+        return Err(StoreError::Invalid(format!("invalid category name '{name}'")));
+    }
+    Ok(trimmed)
+}
+
+pub(crate) fn fold_key(s: &str) -> String {
     pf_domain::fingerprint::description_key(&strip_accents(s))
 }
 
