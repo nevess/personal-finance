@@ -29,7 +29,9 @@ pub struct BankAccountRecord {
     /// Id in the current session; `None` if the bank no longer shares it.
     pub uid: Option<String>,
     pub name: String,
+    /// `…1234`: end of the IBAN, or of the number for a card.
     pub iban_masked: Option<String>,
+    pub is_card: bool,
     pub currency: String,
     /// Our account that receives the transactions.
     pub account_id: Option<Uuid>,
@@ -44,7 +46,9 @@ pub struct NewBankAccount {
     pub identification_hash: String,
     pub uid: Option<String>,
     pub name: String,
+    /// `…1234`: end of the IBAN, or of the number for a card.
     pub iban_masked: Option<String>,
+    pub is_card: bool,
     pub currency: String,
 }
 
@@ -63,6 +67,7 @@ fn account_record(a: bank_account::Model) -> BankAccountRecord {
         uid: a.uid,
         name: a.name,
         iban_masked: a.iban_masked,
+        is_card: a.is_card,
         currency: a.currency,
         account_id: a.account_id,
         last_synced_at: a.last_synced_at,
@@ -179,6 +184,7 @@ impl Store {
                     model.uid = Set(new.uid);
                     model.name = Set(new.name);
                     model.iban_masked = Set(new.iban_masked);
+                    model.is_card = Set(new.is_card);
                     model.next_sync_at = Set(None);
                     model.last_error = Set(None);
                     model.update(&db_tx).await?;
@@ -191,6 +197,7 @@ impl Store {
                         uid: Set(new.uid),
                         name: Set(new.name),
                         iban_masked: Set(new.iban_masked),
+                        is_card: Set(new.is_card),
                         currency: Set(new.currency),
                         account_id: Set(None),
                         last_synced_at: Set(None),
@@ -259,6 +266,7 @@ impl Store {
         model.next_sync_at = Set(None);
         model.last_error = Set(None);
         model.update(&self.db).await?;
+        tracing::info!("bank account {}", if account_id.is_some() { "linked" } else { "unlinked" });
         Ok(())
     }
 
@@ -335,5 +343,33 @@ impl Store {
                 },
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sea_orm::ConnectionTrait;
+    use sea_orm_migration::MigratorTrait;
+
+    use super::*;
+    use crate::migration::Migrator;
+
+    #[tokio::test]
+    async fn upgrade_guesses_which_connected_accounts_are_cards() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pf.db").to_string_lossy().replace('\\', "/");
+        let store = Store::connect(&format!("sqlite://{path}?mode=rwc")).await.unwrap();
+        // Up to and including bank sync, the 5th migration.
+        Migrator::up(&store.db, Some(5)).await.unwrap();
+        let insert = "INSERT INTO bank_connection (id, bank_name, bank_country, valid_until, created_at, updated_at) \
+             VALUES (x'01a29aa0e71a72789083750dd41adf6e', 'B', 'PT', '2027-01-01T00:00:00+00:00', \
+             '2026-12-21T00:00:00+00:00', '2026-12-21T00:00:00+00:00'); \
+             INSERT INTO bank_account (id, connection_id, identification_hash, name, iban_masked, currency) VALUES \
+             (x'01a29aa0e71a72789083750dd41adf61', x'01a29aa0e71a72789083750dd41adf6e', 'a', 'A Conta', '…1234', 'EUR'), \
+             (x'01a29aa0e71a72789083750dd41adf62', x'01a29aa0e71a72789083750dd41adf6e', 'b', 'B Titular', NULL, 'EUR')";
+        store.db.execute_unprepared(insert).await.unwrap();
+        store.migrate().await.unwrap();
+        let accounts = store.list_bank_connections().await.unwrap().remove(0).accounts;
+        assert_eq!(accounts.iter().map(|a| a.is_card).collect::<Vec<_>>(), [false, true]);
     }
 }

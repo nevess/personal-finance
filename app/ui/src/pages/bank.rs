@@ -174,10 +174,17 @@ fn AccountRow(account: BankAccount) -> impl IntoView {
         Some(at) => at.format(&format!("{} %H:%M", t.format.date)).to_string(),
         None => t.bank_never.to_owned(),
     };
+    // A card's name is usually just the holder's, so its number goes first.
+    let (title, detail) = match (account.is_card, account.iban_masked) {
+        (true, Some(number)) => (number, account.name),
+        (_, number) => (account.name, number.unwrap_or_default()),
+    };
     view! {
         <tr>
             <td>
-                {account.name} " " <span class="muted">{account.iban_masked} " " {account.currency}</span>
+                {account.is_card.then(|| view! { <span class="tag">{t.type_card}</span> })}
+                {title} " " <span class="muted">{detail} " " {account.currency}</span>
+                {account.is_card.then(|| view! { <div class="muted small-text">{t.bank_card_hint}</div> })}
                 {(!account.shared).then(|| view! { <div class="error-text">{t.bank_not_shared}</div> })}
             </td>
             <td>

@@ -6,6 +6,7 @@ mod m20261221_000001_operation_type;
 mod m20261221_000002_categorisation;
 mod m20261221_000003_budgets;
 mod m20261221_000004_bank_sync;
+mod m20261221_000005_bank_card;
 
 use sea_orm_migration::prelude::*;
 
@@ -20,6 +21,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261221_000002_categorisation::Migration),
             Box::new(m20261221_000003_budgets::Migration),
             Box::new(m20261221_000004_bank_sync::Migration),
+            Box::new(m20261221_000005_bank_card::Migration),
         ]
     }
 }

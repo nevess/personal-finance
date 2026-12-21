@@ -434,7 +434,9 @@ pub struct BankConnection {
 pub struct BankAccount {
     pub id: Uuid,
     pub name: String,
+    /// `…1234`: end of the IBAN, or of the number for a card.
     pub iban_masked: Option<String>,
+    pub is_card: bool,
     pub currency: String,
     /// Our account that receives its transactions.
     pub account_id: Option<Uuid>,

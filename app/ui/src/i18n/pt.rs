@@ -166,6 +166,8 @@ pub static STRINGS: Strings = Strings {
     db_installation: "Esta instalação",
     db_version: "Versão",
     db_postgres_hint: "Para usar uma base de dados PostgreSQL partilhada, execute: pf config set-database postgres://… e reinicie a aplicação.",
+    log_hint: "O registo guarda as sincronizações, importações e erros dos últimos 14 dias, sem descrições, valores nem números de conta.",
+    log_open: "Abrir pasta do registo",
 
     nav_categories: "Categorias",
     categories_title: "Categorias",
@@ -260,6 +262,7 @@ pub static STRINGS: Strings = Strings {
     bank_col_account: "No banco",
     bank_col_link: "Vai para",
     bank_col_last: "Última sincronização",
+    bank_card_hint: "As compras de um cartão de débito costumam aparecer também na conta à ordem: sincronize só um deles.",
     bank_never: "nunca",
     bank_not_linked: "— não sincronizar —",
     bank_not_shared: "Não incluída na autorização atual.",

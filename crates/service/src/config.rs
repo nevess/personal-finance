@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use pf_storage::Store;
 use serde::{Deserialize, Serialize};
+use tracing::info;
 use uuid::Uuid;
 
 /// Per-installation settings, stored as TOML in the user's config folder
@@ -37,6 +38,7 @@ pub struct BankSyncConfig {
 pub struct ConfigPaths {
     pub config_file: PathBuf,
     pub default_db_file: PathBuf,
+    pub log_dir: PathBuf,
 }
 
 impl ConfigPaths {
@@ -46,11 +48,16 @@ impl ConfigPaths {
             return Ok(Self {
                 config_file: home.join("config.toml"),
                 default_db_file: home.join("personal-finance.db"),
+                log_dir: home.join("logs"),
             });
         }
         let dirs = directories::ProjectDirs::from("", "", "personal-finance")
             .context("could not determine the user's config directory")?;
+        // Windows: next to `data`, in %LOCALAPPDATA%\personal-finance.
+        let data = dirs.data_local_dir();
+        let log_dir = if cfg!(windows) { data.with_file_name("logs") } else { data.join("logs") };
         Ok(Self {
+            log_dir,
             config_file: dirs.config_dir().join("config.toml"),
             default_db_file: dirs.data_local_dir().join("personal-finance.db"),
         })
@@ -109,7 +116,13 @@ pub async fn open_store(url: &str) -> Result<Store> {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
     let store = Store::connect(url).await.with_context(|| format!("connecting to {}", redact_url(url)))?;
+    let pending = store.schema_status().await?.pending;
     store.migrate().await?;
+    if !pending.is_empty() {
+        // Without the date in front, which the log would mask as a long number.
+        let names: Vec<&str> = pending.iter().map(|m| m.split_once('_').map_or(m.as_str(), |(_, name)| name)).collect();
+        info!("database upgraded: {}", names.join(", "));
+    }
     // Default categories and built-in rules (a new database gets them all,
     // an existing one any new built-ins); re-categorise if anything changed.
     if store.sync_defaults().await? > 0 {

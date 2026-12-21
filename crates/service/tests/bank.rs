@@ -148,7 +148,7 @@ impl Setup {
             api_url: Some(address),
         };
         let config = AppConfig { instance_id: Uuid::now_v7(), database_url: None, bank_sync: Some(settings.clone()) };
-        let client = bank::client(&config).unwrap().1;
+        let client = bank::client(&config).unwrap().1.with_retry_waits(vec![std::time::Duration::ZERO; 3]);
         Self { fake, store, settings, client, account, dir }
     }
 
@@ -338,6 +338,30 @@ async fn failures_are_recorded_and_retried_later() {
 }
 
 #[tokio::test]
+async fn retries_a_page_when_the_bank_fails_for_a_moment() {
+    let s = Setup::connected().await;
+    let down = || {
+        json!({ "code": 400, "message": "Error interacting with ASPSP", "error": "ASPSP_ERROR",
+                "detail": { "message": "Service unavailable", "error_name": "HttpException" } })
+    };
+    s.reply(200, page(&[debit("2026-12-02", "5.00", "CAFE")], Some("k2")));
+    s.reply(400, down());
+    s.reply(400, down());
+    s.reply(200, page(&[debit("2026-12-01", "6.00", "CAFE")], None));
+    assert_eq!(s.sync(false).await.inserted(), 2);
+    let fetches = s.fetches();
+    assert_eq!(fetches.len(), 4);
+    assert!(fetches[1..].iter().all(|f| f.ends_with("continuation_key=k2")), "only the failed page is repeated");
+
+    // It doesn't go on forever, and says what the bank said.
+    (0..4).for_each(|_| s.reply(400, down()));
+    let report = s.sync(true).await;
+    let error = report.accounts[0].result.as_ref().unwrap_err();
+    assert_eq!(error, "Error interacting with ASPSP: Service unavailable (ASPSP_ERROR)");
+    assert_eq!(s.fetches().len(), 8);
+}
+
+#[tokio::test]
 async fn refuses_wrong_answers_and_links() {
     let s = Setup::connected().await;
     let used = s.state();
@@ -373,7 +397,11 @@ async fn refuses_wrong_answers_and_links() {
 #[test]
 fn settings_are_checked_and_saved() {
     let dir = tempfile::tempdir().unwrap();
-    let paths = ConfigPaths { config_file: dir.path().join("config.toml"), default_db_file: dir.path().join("pf.db") };
+    let paths = ConfigPaths {
+        config_file: dir.path().join("config.toml"),
+        default_db_file: dir.path().join("pf.db"),
+        log_dir: dir.path().join("logs"),
+    };
     let settings = |id: &str, key: &Path| BankSyncConfig {
         application_id: id.into(),
         private_key_file: key.into(),
@@ -441,4 +469,51 @@ async fn clearing_removes_only_imported_data() {
     let again = s.store.list_transactions(&TxFilter::default()).await.unwrap();
     assert_eq!(again[0].category_id, Some(category.id));
     assert!(matches!(import().await.unwrap(), ImportReport::Imported { .. }), "the same file isn't refused");
+}
+
+#[tokio::test]
+async fn the_log_explains_problems_without_private_data() {
+    let s = Setup::connected().await;
+    // For the whole process, like the app does: the other tests' lines land
+    // here too, and must be just as clean.
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("bank-sync-logs");
+    let _ = std::fs::remove_dir_all(&dir);
+    pf_service::logging::init(&dir, "test", "0").unwrap();
+
+    s.reply(
+        400,
+        json!({ "message": "Error interacting with ASPSP", "error": "ASPSP_ERROR",
+                "detail": { "message": "Service unavailable for PT50000000000000000001234" } }),
+    );
+    s.reply(200, page(&[debit("2026-12-01", "987.65", "FARMACIA SECRETA")], None));
+    assert_eq!(s.sync(true).await.inserted(), 1);
+    s.reply(429, json!({ "message": "Limit", "error": "ASPSP_RATE_LIMIT_EXCEEDED" }));
+    s.sync(true).await;
+
+    // An import error quotes the row it can't read.
+    let (file, format_file) = (s.dir.path().join("x.csv"), s.dir.path().join("x.toml"));
+    std::fs::write(&file, "Data;Descricao;Valor\n01-12-2026;LOJA SECRETA;43210,9x\n").unwrap();
+    std::fs::write(&format_file, SIGNED_FORMAT).unwrap();
+    let format = load_format(format_file.to_str().unwrap()).unwrap();
+    let request = ImportRequest { account: &s.account, file: &file, format: &format, dry_run: false, force: false };
+    let error = import_file(&s.store, Uuid::nil(), request).await.unwrap_err();
+    assert!(format!("{error:#}").contains("43210"), "the user does see the value");
+    pf_service::logging::log_error(&error);
+
+    let files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().path()).collect();
+    let log: String = files.iter().map(|f| std::fs::read_to_string(f).unwrap()).collect();
+    for expected in [
+        "syncing 'Conta' from Banco Teste",
+        "GET accounts/…/transactions: Error interacting with ASPSP: Service unavailable for [hidden] (ASPSP_ERROR)",
+        "trying again",
+        "the bank sent 1 transactions in 1 pages",
+        "synced 'Conta': 1 new",
+        "failed, next try in 6 h",
+        "import failed: row 2",
+    ] {
+        assert!(log.contains(expected), "missing '{expected}' in:\n{log}");
+    }
+    for private in ["SECRETA", "987", "43210", "PT50", "uid-", "session-", "eyJ"] {
+        assert!(!log.contains(private), "'{private}' leaked in:\n{log}");
+    }
 }

@@ -33,6 +33,20 @@ pub(crate) struct AuthBody {
 pub(crate) struct ErrorBody {
     pub message: Option<String>,
     pub error: Option<String>,
+    pub detail: Option<serde_json::Value>,
+}
+
+impl ErrorBody {
+    /// What went wrong, with the bank's own reason if there is one.
+    pub fn text(&self) -> String {
+        let message = self.message.as_deref().unwrap_or("Enable Banking refused the request");
+        match self.detail.as_ref().and_then(|d| d["message"].as_str()).map(str::trim) {
+            Some(reason) if !reason.is_empty() && reason != message => {
+                format!("{message}: {}", reason.chars().take(200).collect::<String>())
+            }
+            _ => message.to_owned(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -54,6 +68,10 @@ pub struct SessionAccount {
     /// The same account keeps this across sessions.
     pub identification_hash: String,
     pub account_id: Option<AccountId>,
+    /// Every identification the bank gave, e.g. IBAN and card number.
+    pub all_account_ids: Option<Vec<OtherId>>,
+    /// `CACC` current, `SVGS` savings, `CARD` card...
+    pub cash_account_type: Option<String>,
     pub name: Option<String>,
     pub details: Option<String>,
     pub product: Option<String>,
@@ -63,6 +81,32 @@ pub struct SessionAccount {
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct AccountId {
     pub iban: Option<String>,
+    pub other: Option<OtherId>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct OtherId {
+    pub identification: Option<String>,
+    /// `CPAN` for a (masked) card number.
+    pub scheme_name: Option<String>,
+}
+
+impl SessionAccount {
+    pub fn iban(&self) -> Option<&str> {
+        self.account_id.as_ref()?.iban.as_deref()
+    }
+
+    pub fn card_number(&self) -> Option<&str> {
+        let main = self.account_id.iter().filter_map(|id| id.other.as_ref());
+        main.chain(self.all_account_ids.iter().flatten())
+            .find(|id| id.scheme_name.as_deref() == Some("CPAN"))?
+            .identification
+            .as_deref()
+    }
+
+    pub fn is_card(&self) -> bool {
+        self.cash_account_type.as_deref() == Some("CARD") || (self.iban().is_none() && self.card_number().is_some())
+    }
 }
 
 #[derive(Deserialize)]

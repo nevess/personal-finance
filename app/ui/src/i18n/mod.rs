@@ -197,7 +197,7 @@ strings! {
     add_account,
     /// {name}
     account_created,
-    database, db_backend, db_location, db_installation, db_version, db_postgres_hint,
+    database, db_backend, db_location, db_installation, db_version, db_postgres_hint, log_hint, log_open,
     // Categories
     nav_categories,
     categories_title,
@@ -292,6 +292,7 @@ strings! {
     bank_col_account,
     bank_col_link,
     bank_col_last,
+    bank_card_hint,
     bank_never,
     bank_not_linked,
     bank_not_shared,

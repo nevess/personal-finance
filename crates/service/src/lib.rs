@@ -8,6 +8,7 @@ pub mod categorise;
 pub mod config;
 mod dedup;
 pub mod import;
+pub mod logging;
 pub mod report;
 
 pub use config::AppContext;

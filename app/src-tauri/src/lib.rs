@@ -4,7 +4,8 @@
 pub mod api;
 mod commands;
 
-use pf_service::AppContext;
+use pf_service::config::ConfigPaths;
+use pf_service::{AppContext, logging};
 use pf_storage::Store;
 use tauri::Manager;
 
@@ -19,15 +20,20 @@ impl AppState {
     pub async fn open(url_override: Option<String>) -> Self {
         match AppContext::load(url_override) {
             Ok(ctx) => {
-                let store = ctx.open_store().await.map_err(|e| format!("{e:#}"));
+                let store = ctx.open_store().await.inspect_err(logging::log_error).map_err(|e| format!("{e:#}"));
                 Self { ctx: Some(ctx), store }
             }
-            Err(e) => Self { ctx: None, store: Err(format!("{e:#}")) },
+            Err(e) => {
+                logging::log_error(&e);
+                Self { ctx: None, store: Err(format!("{e:#}")) }
+            }
         }
     }
 }
 
 pub fn run() {
+    // A log that can't be written is no reason not to start.
+    let _ = ConfigPaths::resolve().and_then(|p| logging::init(&p.log_dir, "app", env!("CARGO_PKG_VERSION")));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -71,6 +77,8 @@ pub fn run() {
             commands::sync_banks,
             commands::imported_data,
             commands::clear_imported_data,
+            commands::open_log_folder,
+            commands::ui_crashed,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Personal Finance app");

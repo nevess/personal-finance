@@ -189,7 +189,7 @@ async fn list(store: &Store) -> Result<()> {
         };
         println!("{} [{}] {status}", c.bank_name, short_id(c.id));
         print_table(
-            &["Id", "Bank account", "IBAN", "Linked to", "Last sync", "Problem"],
+            &["Id", "Bank account", "Type", "Number", "Linked to", "Last sync", "Problem"],
             &[],
             c.accounts
                 .into_iter()
@@ -197,6 +197,7 @@ async fn list(store: &Store) -> Result<()> {
                     vec![
                         short_id(a.id),
                         a.name,
+                        if a.is_card { "card" } else { "account" }.into(),
                         a.iban_masked.unwrap_or_default(),
                         ours.iter().find(|o| Some(o.id) == a.account_id).map(|o| o.name.clone()).unwrap_or_default(),
                         a.last_synced_at

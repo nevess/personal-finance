@@ -3,6 +3,7 @@
 
 use pf_api as dto;
 use pf_service::config::{AppConfig, ConfigPaths, redact_url};
+use pf_service::logging;
 use pf_storage::Store;
 use tauri::State;
 use tauri_plugin_dialog::DialogExt;
@@ -17,7 +18,9 @@ fn store<'a>(state: &'a State<'_, AppState>) -> CmdResult<&'a Store> {
     state.store.as_ref().map_err(Clone::clone)
 }
 
+/// The text for the UI; also goes to the log.
 fn err(e: anyhow::Error) -> String {
+    logging::log_error(&e);
     format!("{e:#}")
 }
 
@@ -235,4 +238,16 @@ pub async fn imported_data(state: State<'_, AppState>) -> CmdResult<dto::Importe
 #[tauri::command]
 pub async fn clear_imported_data(state: State<'_, AppState>) -> CmdResult<u64> {
     api::clear_imported_data(store(&state)?).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn open_log_folder(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    let dir = &paths(&state)?.log_dir;
+    app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| err(e.into()))
+}
+
+/// The UI stopped working; `place` is the source file and line.
+#[tauri::command]
+pub fn ui_crashed(place: String) {
+    tracing::error!("crash in the UI at {}", place.chars().take(200).collect::<String>());
 }

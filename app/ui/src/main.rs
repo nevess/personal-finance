@@ -301,6 +301,9 @@ fn App() -> impl IntoView {
 }
 
 fn main() {
-    console_error_panic_hook::set_once();
+    std::panic::set_hook(Box::new(|panic| {
+        console_error_panic_hook::hook(panic);
+        tauri::report_crash(&panic.location().map(ToString::to_string).unwrap_or_default());
+    }));
     mount_to_body(App);
 }

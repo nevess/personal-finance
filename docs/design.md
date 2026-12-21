@@ -93,7 +93,7 @@ rule(id, priority, name, enabled, builtin,
 merchant_memory(merchant PK, category_id, hits, updated_at)
 budget(id, category_id, amount_minor, valid_from, version, ...)   -- UNIQUE(category_id, valid_from)
 bank_connection(id, bank_name, bank_country, auth_state, session_id, valid_until, ...)   -- one consent
-bank_account(id, connection_id, identification_hash, uid, name, iban_masked, currency,
+bank_account(id, connection_id, identification_hash, uid, name, iban_masked, is_card, currency,
              account_id NULL UNIQUE, last_synced_at, next_sync_at, last_error)
 ```
 
@@ -178,7 +178,7 @@ Next step: get one sample export (CSV/XLSX) from each bank, anonymised, and writ
 - Financial data stays on my machine or my own Postgres. Nothing goes to the cloud unless I enable an LLM later.
 - Postgres connections use TLS when not on localhost.
 - Bank sync: the Enable Banking private key stays in the user's own file; only its path is in the config. The DB holds session and account ids, which are useless without that key, so they aren't encrypted (this replaces the earlier passphrase idea). Each installation needs the key file to sync. Only the last 4 characters of my own IBANs are stored. Errors shown or stored never contain tokens or transaction data.
-- Logs never contain full IBANs or descriptions at `info` level.
+- Logs (`service/src/logging.rs`): only our own crates write to the log file, messages never include descriptions or amounts, import errors that would quote the file are reduced to the row number, panics log only their place, and every line is filtered for IBANs, card numbers and runs of 8+ digits.
 
 ## 9. Open questions
 
@@ -196,7 +196,7 @@ Next step: get one sample export (CSV/XLSX) from each bank, anonymised, and writ
    *Category editing rules:* a sub-category always has its parent's kind (changing a top-level kind cascades; a moved category adopts its new parent's); no cycles; sibling names unique (case/accent-insensitive). Archiving cascades to sub-categories and means "no longer assigned automatically": rules and merchant memories pointing to an archived category are skipped by re-categorisation, while manual choices and history stay. Restoring also restores the ancestors. Built-in categories can be renamed, moved and archived but not deleted (the startup sync would re-create them, since it inserts missing default ids). Deleting a category of mine moves its transactions, rules and merchant memories to a chosen category (merge), or leaves the transactions uncategorised and drops the rules. Edits carry the row `version`, so a change made meanwhile on another instance is reported as a conflict instead of being overwritten.
 5. **M4 — Shared DB polish:** LISTEN/NOTIFY refresh, conflict handling, connection settings UI.
 6. **Budgets:** ✅ a monthly limit per expense category (see §11). CLI `pf budget list/set/remove`; a Budgets page in the app.
-7. **Bank sync:** ✅ Enable Banking (see §12). CLI `pf bank …`; a Bank sync page in the app. Tested against a fake server only, not yet with a real bank.
+7. **Bank sync:** ✅ Enable Banking (see §12). CLI `pf bank …`; a Bank sync page in the app. Reads novobanco (about 90 days of history); other banks not tried yet.
 8. Later: suggestions (ML/LLM), net worth, e-Fatura view.
 
 ## 11. Budgets
@@ -214,5 +214,6 @@ Next step: get one sample export (CSV/XLSX) from each bank, anonymised, and writ
 - **Renewing:** a new consent gives new session and account ids. Bank accounts are recognised by `identification_hash`, which is stable, so links survive.
 - **Schedule:** the UI asks the backend at startup and every 15 minutes; the backend syncs only accounts that are due: 6 hours after the last attempt, or 1 hour after a failure (6 if the bank's daily limit was hit). Taking an account is one conditional UPDATE of `next_sync_at`, so instances sharing a database don't sync the same account twice. "Sync now" ignores the schedule.
 - **Range:** the first sync takes all the history the bank gives; later ones start 10 days before the last success, for transactions booked late. Only booked transactions are stored; pending ones still change.
+- **Bank failures:** novobanco sometimes answers "Service unavailable" and works seconds later, so a failed page is retried up to 3 times (after 2, 8 and 20 s) before the account counts as failed.
 - **Dedup:** fingerprints (§6) work within a source. Between files and the API the texts differ, so new rows are also matched by date and amount, by count, against stored rows that came from the other source. This applies to file imports too. *Limit:* if the bank reports a different booking date in its export and in its API, the transaction appears twice.
 - **Not done:** balances; syncing while the app is closed (use `pf bank sync --due` in a scheduled task); banks outside Portugal in the UI (the CLI has `--country`).

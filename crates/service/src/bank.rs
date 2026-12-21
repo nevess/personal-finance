@@ -17,6 +17,7 @@ use pf_domain::fingerprint::fingerprints;
 pub use pf_openbanking::Client;
 use pf_openbanking::{Bank, BankId, DEFAULT_API_URL, SessionAccount, Signer, map_transactions, parse_redirect};
 use pf_storage::{AccountRecord, BankAccountRecord, BankConnectionRecord, NewBankAccount, NewImport, Store};
+use tracing::{error, info};
 use uuid::Uuid;
 
 use crate::categorise::{CategoriseSummary, categorise_all};
@@ -57,7 +58,9 @@ pub fn save_settings(paths: &ConfigPaths, mut settings: BankSyncConfig) -> Resul
     let mut config = AppConfig::load_or_create(paths)?;
     settings.api_url = config.bank_sync.and_then(|old| old.api_url);
     config.bank_sync = Some(settings);
-    config.save(paths)
+    config.save(paths)?;
+    info!("bank sync settings saved");
+    Ok(())
 }
 
 /// Banks that can be connected, by name.
@@ -105,6 +108,7 @@ pub async fn start_connection(
     let state = Uuid::now_v7().simple().to_string();
     let url = authorise(client, settings, bank, &state).await?;
     store.start_bank_connection(&bank.name, &bank.country, &state).await?;
+    info!("connecting {}: waiting for the authorisation", bank.name);
     Ok(url)
 }
 
@@ -116,6 +120,7 @@ pub async fn renew_connection(store: &Store, client: &Client, settings: &BankSyn
     let state = Uuid::now_v7().simple().to_string();
     let url = authorise(client, settings, &bank, &state).await?;
     store.restart_bank_connection(id, &state).await?;
+    info!("renewing {}: waiting for the authorisation", bank.name);
     Ok(url)
 }
 
@@ -132,14 +137,24 @@ pub async fn finish_connection(store: &Store, client: &Client, address: &str) ->
     let session = client.create_session(&code).await?;
     let accounts = session.accounts.into_iter().map(new_bank_account).collect();
     store.complete_bank_connection(id, &session.session_id, session.access.valid_until, accounts).await?;
-    find_connection(store, id).await
+    let connection = find_connection(store, id).await?;
+    info!(
+        "connected {}: {} accounts, access until {}",
+        connection.bank_name,
+        connection.accounts.iter().filter(|a| a.uid.is_some()).count(),
+        session.access.valid_until.date_naive()
+    );
+    Ok(connection)
 }
 
 fn new_bank_account(a: SessionAccount) -> NewBankAccount {
     let text = |s: Option<String>| s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+    let is_card = a.is_card();
+    let number = if is_card { a.card_number().or(a.iban()) } else { a.iban() };
     NewBankAccount {
+        iban_masked: number.and_then(mask_number),
+        is_card,
         name: text(a.product).or(text(a.details)).or(text(a.name)).unwrap_or_else(|| a.currency.clone()),
-        iban_masked: a.account_id.and_then(|id| id.iban).as_deref().and_then(mask_iban),
         identification_hash: a.identification_hash,
         uid: a.uid,
         currency: a.currency,
@@ -147,8 +162,8 @@ fn new_bank_account(a: SessionAccount) -> NewBankAccount {
 }
 
 /// `…1234`: only this is stored.
-fn mask_iban(iban: &str) -> Option<String> {
-    let chars: Vec<char> = iban.chars().filter(|c| !c.is_whitespace()).collect();
+fn mask_number(number: &str) -> Option<String> {
+    let chars: Vec<char> = number.chars().filter(|c| !c.is_whitespace()).collect();
     (chars.len() > 4).then(|| format!("…{}", chars[chars.len() - 4..].iter().collect::<String>()))
 }
 
@@ -166,6 +181,7 @@ pub async fn disconnect(store: &Store, client: Option<&Client>, id: Uuid) -> Res
         _ => false,
     };
     store.delete_bank_connection(id).await?;
+    info!("disconnected {}, authorisation ended at the bank: {revoked}", connection.bank_name);
     Ok(revoked)
 }
 
@@ -213,10 +229,19 @@ pub async fn sync(store: &Store, client: &Client, instance_id: Uuid, force: bool
             if !store.claim_bank_sync(bank_account.id, now + Duration::hours(SYNC_EVERY_HOURS), force).await? {
                 continue;
             }
+            let how = if force { "asked by the user" } else { "scheduled" };
+            info!("syncing '{}' from {} ({how})", account.name, connection.bank_name);
             let (result, consent_over) = match sync_account(store, client, instance_id, bank_account, uid, account)
                 .await
             {
                 Ok(synced) => {
+                    info!(
+                        "synced '{}': {} new, {} skipped, {} s",
+                        account.name,
+                        synced.inserted,
+                        synced.skipped,
+                        (Utc::now() - now).num_seconds()
+                    );
                     store.bank_sync_succeeded(bank_account.id, account.id, now).await?;
                     (Ok(synced), false)
                 }
@@ -225,6 +250,7 @@ pub async fn sync(store: &Store, client: &Client, instance_id: Uuid, force: bool
                     let consent_over = api.is_some_and(|e| e.needs_consent());
                     let wait = if api.is_some_and(|e| e.rate_limited()) { SYNC_EVERY_HOURS } else { RETRY_AFTER_HOURS };
                     let message = format!("{e:#}");
+                    error!("sync of '{}' failed, next try in {wait} h: {message}", account.name);
                     store.bank_sync_failed(bank_account.id, &message, now + Duration::hours(wait)).await?;
                     if consent_over {
                         store.end_bank_session(connection.id, &session_id).await?;
@@ -282,8 +308,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn masks_ibans() {
-        assert_eq!(mask_iban("PT50 0000 0000 0000 0000 0123 4").as_deref(), Some("…1234"));
-        assert_eq!(mask_iban("1234"), None);
+    fn recognises_cards() {
+        let account = |json: serde_json::Value| new_bank_account(serde_json::from_value(json).unwrap());
+        let card = account(serde_json::json!({ "identification_hash": "a", "currency": "EUR", "name": "TITULAR",
+            "cash_account_type": "CARD",
+            "account_id": { "iban": null, "other": { "identification": "403500******7060", "scheme_name": "CPAN" } } }));
+        assert_eq!((card.is_card, card.iban_masked.as_deref()), (true, Some("…7060")));
+        let current = account(serde_json::json!({ "identification_hash": "b", "currency": "EUR",
+            "cash_account_type": "CACC", "account_id": { "iban": "PT50000000000000000001234" },
+            "all_account_ids": [{ "identification": "403500******7060", "scheme_name": "CPAN" }] }));
+        assert_eq!((current.is_card, current.iban_masked.as_deref()), (false, Some("…1234")));
+    }
+
+    #[test]
+    fn masks_numbers() {
+        assert_eq!(mask_number("PT50 0000 0000 0000 0000 0123 4").as_deref(), Some("…1234"));
+        assert_eq!(mask_number("1234"), None);
     }
 }

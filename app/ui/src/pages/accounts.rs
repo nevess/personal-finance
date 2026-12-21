@@ -149,6 +149,16 @@ pub fn AccountsPage() -> impl IntoView {
                     })
             }}
             <p class="muted">{t.db_postgres_hint}</p>
+            <p class="muted">{t.log_hint}</p>
+            <div class="buttons">
+                <button on:click=move |_| {
+                    spawn_local(async move {
+                        if let Err(e) = tauri::open_log_folder().await {
+                            ctx.error(e);
+                        }
+                    });
+                }>{t.log_open}</button>
+            </div>
         </section>
         <ClearCard database=Signal::derive(move || info.get().and_then(Result::ok).map(|i| i.database).unwrap_or_default()) />
     }

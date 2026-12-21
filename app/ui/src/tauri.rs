@@ -13,6 +13,20 @@ extern "C" {
     async fn tauri_invoke(cmd: &str, args: JsValue) -> Result<JsValue, JsValue>;
 }
 
+#[wasm_bindgen]
+extern "C" {
+    // Not async: after a panic nothing would be left to drive a future.
+    #[wasm_bindgen(catch, js_namespace = ["window", "__TAURI__", "core"], js_name = invoke)]
+    fn tauri_send(cmd: &str, args: JsValue) -> Result<JsValue, JsValue>;
+}
+
+/// Tells the backend, which writes the log, that the UI panicked.
+pub fn report_crash(place: &str) {
+    let args = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&args, &"place".into(), &place.into());
+    let _ = tauri_send("ui_crashed", args.into());
+}
+
 fn js_error(e: JsValue) -> String {
     if let Some(s) = e.as_string() {
         return s;
@@ -132,6 +146,9 @@ pub async fn sync_banks(force: bool) -> Result<BankSyncResult, String> {
 }
 pub async fn imported_data() -> Result<ImportedData, String> {
     call0("imported_data").await
+}
+pub async fn open_log_folder() -> Result<(), String> {
+    call0("open_log_folder").await
 }
 pub async fn clear_imported_data() -> Result<u64, String> {
     call0("clear_imported_data").await

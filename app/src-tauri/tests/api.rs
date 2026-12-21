@@ -230,7 +230,11 @@ async fn budgets_through_the_commands() {
 #[tokio::test]
 async fn bank_sync_before_and_after_setup() {
     let dir = tempfile::tempdir().unwrap();
-    let paths = ConfigPaths { config_file: dir.path().join("config.toml"), default_db_file: dir.path().join("pf.db") };
+    let paths = ConfigPaths {
+        config_file: dir.path().join("config.toml"),
+        default_db_file: dir.path().join("pf.db"),
+        log_dir: dir.path().join("logs"),
+    };
     let store = open_store(&sqlite_url(&paths.default_db_file)).await.unwrap();
     let config = || AppConfig::load_or_create(&paths).unwrap();
 

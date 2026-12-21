@@ -244,6 +244,7 @@ pub mod bank_account {
         pub uid: Option<String>,
         pub name: String,
         pub iban_masked: Option<String>,
+        pub is_card: bool,
         pub currency: String,
         #[sea_orm(unique)]
         pub account_id: Option<Uuid>,

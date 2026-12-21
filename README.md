@@ -118,7 +118,7 @@ Syncing and importing files can be mixed: a transaction that came from one isn't
 
 ## Database
 
-- Default: a local SQLite file in `%LOCALAPPDATA%\personal-finance\`. Config is in
+- Default: a local SQLite file in `%LOCALAPPDATA%\personal-finance\data\`. Config is in
   `%APPDATA%\personal-finance\config\config.toml`.
 - Shared: `pf config set-database postgres://user:pass@host:5432/pf` (migrations run
   automatically). Several instances can use the same database at once.
@@ -130,6 +130,13 @@ Syncing and importing files can be mixed: a transaction that came from one isn't
 "Clear imported data" on the Accounts page (or `pf db clear`) deletes every transaction and the
 import history, after a warning and a typed confirmation. Accounts, categories, rules, remembered
 merchants, budgets and bank connections are kept. It can't be undone, so copy the database first.
+
+## Log
+
+The app and the CLI write what they do (start, database upgrades, syncs, bank errors and retries,
+imports, errors, crashes) to `%LOCALAPPDATA%\personal-finance\logs`, one file per day, kept for 14
+days. "Open log folder" on the Accounts page opens it. It has account and file names, but never
+descriptions, amounts, IBANs, card numbers or keys.
 
 ## Tests
 

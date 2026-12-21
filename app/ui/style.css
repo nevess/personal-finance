@@ -295,3 +295,4 @@ button.danger.armed { background: var(--error); color: #ffffff; }
 .steps li { margin: 4px 0; }
 .card-head .buttons { margin-top: 0; }
 code.wrap { overflow-wrap: anywhere; }
+.small-text { font-size: 12px; }

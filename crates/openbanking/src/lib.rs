@@ -14,6 +14,7 @@ use std::time::Duration;
 use chrono::{DateTime, NaiveDate, Utc};
 use reqwest::{Method, Url};
 use serde::de::DeserializeOwned;
+use tracing::{info, warn};
 
 pub use jwt::Signer;
 pub use map::{Mapped, map_transactions};
@@ -23,6 +24,10 @@ pub const DEFAULT_API_URL: &str = "https://api.enablebanking.com";
 
 /// Stops a misbehaving bank from paging forever.
 const MAX_PAGES: usize = 1_000;
+
+/// Waits before asking again for a page the bank failed to give. Few, as
+/// each request can count towards the bank's daily limit.
+const RETRY_WAITS: [Duration; 3] = [Duration::from_secs(2), Duration::from_secs(8), Duration::from_secs(20)];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -61,6 +66,12 @@ impl Error {
         matches!(self.api_code(), Some("ASPSP_RATE_LIMIT_EXCEEDED" | "429"))
     }
 
+    /// The bank's service failed just now; the same request often works
+    /// seconds later.
+    fn temporary(&self) -> bool {
+        matches!(self.api_code(), Some("ASPSP_ERROR" | "ASPSP_TIMEOUT"))
+    }
+
     fn wrong_period(&self) -> bool {
         self.api_code() == Some("WRONG_TRANSACTIONS_PERIOD")
     }
@@ -72,6 +83,7 @@ pub struct Client {
     http: reqwest::Client,
     base: Url,
     signer: Signer,
+    retry_waits: Vec<Duration>,
 }
 
 impl Client {
@@ -86,7 +98,13 @@ impl Client {
             .build()
             .map_err(network)?;
         let base = Url::parse(api_url).map_err(|e| Error::Unexpected(format!("invalid API address: {e}")))?;
-        Ok(Self { http, base, signer })
+        Ok(Self { http, base, signer, retry_waits: RETRY_WAITS.to_vec() })
+    }
+
+    /// Changes how long to wait before each retry, e.g. in tests.
+    pub fn with_retry_waits(mut self, waits: Vec<Duration>) -> Self {
+        self.retry_waits = waits;
+        self
     }
 
     fn url(&self, path: &[&str], query: &[(&str, &str)]) -> Result<Url> {
@@ -102,6 +120,23 @@ impl Client {
     }
 
     async fn send<T: DeserializeOwned>(&self, method: Method, url: Url, body: Option<serde_json::Value>) -> Result<T> {
+        // Without the ids in the middle of the path, or the query.
+        let mut path = url.path_segments().into_iter().flatten();
+        let what = [path.next(), path.nth(1)].into_iter().flatten().collect::<Vec<_>>().join("/…/");
+        let what = format!("{method} {what}");
+        let result = self.exchange(method, url, body).await;
+        if let Err(e) = &result {
+            warn!("Enable Banking request failed: {what}: {e}");
+        }
+        result
+    }
+
+    async fn exchange<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        url: Url,
+        body: Option<serde_json::Value>,
+    ) -> Result<T> {
         let mut request = self.http.request(method, url).bearer_auth(self.signer.token(Utc::now())?);
         if let Some(body) = body {
             request = request.json(&body);
@@ -112,8 +147,8 @@ impl Client {
         if !status.is_success() {
             let body: ErrorBody = serde_json::from_slice(&bytes).unwrap_or_default();
             return Err(Error::Api {
+                message: body.text(),
                 code: body.error.unwrap_or_else(|| status.as_u16().to_string()),
-                message: body.message.unwrap_or_else(|| "Enable Banking refused the request".into()),
             });
         }
         // serde's message can quote a value, so only say where it failed.
@@ -174,20 +209,38 @@ impl Client {
         }
     }
 
+    /// One page, asked for again if the bank's service fails: otherwise a
+    /// single failure would waste all the pages before it.
+    async fn page(&self, url: Url) -> Result<TransactionsBody> {
+        for wait in &self.retry_waits {
+            match self.send(Method::GET, url.clone(), None).await {
+                Err(e) if e.temporary() => {
+                    info!("trying again in {} s", wait.as_secs());
+                    tokio::time::sleep(*wait).await;
+                }
+                other => return other,
+            }
+        }
+        self.send(Method::GET, url, None).await
+    }
+
     async fn fetch(&self, account_uid: &str, query: &[(&str, &str)]) -> Result<Vec<Transaction>> {
         let mut all = Vec::new();
         let mut key: Option<String> = None;
-        for _ in 0..MAX_PAGES {
+        for number in 1..=MAX_PAGES {
             let mut query = query.to_vec();
             if let Some(key) = &key {
                 query.push(("continuation_key", key));
             }
             let url = self.url(&["accounts", account_uid, "transactions"], &query)?;
-            let page: TransactionsBody = self.send(Method::GET, url, None).await?;
+            let page = self.page(url).await?;
             all.extend(page.transactions);
             // An empty page can still have a next one.
             match page.continuation_key.filter(|k| !k.is_empty()) {
-                None => return Ok(all),
+                None => {
+                    info!("the bank sent {} transactions in {number} pages", all.len());
+                    return Ok(all);
+                }
                 next => key = next,
             }
         }

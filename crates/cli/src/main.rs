@@ -14,6 +14,7 @@ use pf_domain::money::format_minor;
 use pf_service::AppContext;
 use pf_service::config::{open_store, redact_url};
 use pf_service::import::{ImportReport, ImportRequest, import_file, load_format};
+use pf_service::logging;
 use pf_storage::{NewAccount, Store};
 
 use crate::output::{print_summary, print_table, print_warnings, truncate};
@@ -160,6 +161,7 @@ async fn main() -> ExitCode {
     match run(Cli::parse()).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
+            logging::log_error(&err);
             eprintln!("error: {err:#}");
             ExitCode::FAILURE
         }
@@ -168,10 +170,15 @@ async fn main() -> ExitCode {
 
 async fn run(cli: Cli) -> Result<()> {
     let mut ctx = AppContext::load(cli.database_url)?;
+    // A log that can't be written is no reason not to work.
+    if let Err(e) = logging::init(&ctx.paths.log_dir, "pf", env!("CARGO_PKG_VERSION")) {
+        eprintln!("warning: no log: {e:#}");
+    }
     match cli.command {
         Command::Config(ConfigCmd::Show) => {
             println!("config file:  {}", ctx.paths.config_file.display());
             println!("instance id:  {}", ctx.config.instance_id);
+            println!("logs:         {}", ctx.paths.log_dir.display());
             println!("database:     {}", redact_url(&ctx.database_url));
             if ctx.config.database_url.is_none() {
                 println!("              (local default: {})", ctx.paths.default_db_file.display());

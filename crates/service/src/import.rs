@@ -5,6 +5,7 @@ use pf_domain::fingerprint::{fingerprints, sha256_hex};
 use pf_domain::{ImportSource, RawTransaction};
 use pf_importers::{ImportFormat, presets};
 use pf_storage::{AccountRecord, ImportBatchRecord, ImportOutcome, NewImport, Store};
+use tracing::info;
 use uuid::Uuid;
 
 use crate::categorise::{CategoriseSummary, categorise_all};
@@ -74,6 +75,14 @@ pub async fn import_file(store: &Store, instance_id: Uuid, req: ImportRequest<'_
         })
         .await?;
     outcome.total = total;
+    info!(
+        "imported {} into '{}': {} new, {} already present, {} rows skipped",
+        req.file.file_name().unwrap_or_default().to_string_lossy(),
+        req.account.name,
+        outcome.inserted,
+        outcome.duplicates(),
+        parsed.warnings.len()
+    );
     // New transactions get categorised straight away.
     let categorised = if outcome.inserted > 0 { Some(categorise_all(store).await?) } else { None };
     Ok(ImportReport::Imported { outcome, warnings: parsed.warnings, categorised })

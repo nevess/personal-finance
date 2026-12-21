@@ -164,6 +164,8 @@ pub static STRINGS: Strings = Strings {
     db_installation: "This installation",
     db_version: "Version",
     db_postgres_hint: "To use a shared PostgreSQL database, run: pf config set-database postgres://… and restart the app.",
+    log_hint: "The log records syncs, imports and errors for the last 14 days, without descriptions, amounts or account numbers.",
+    log_open: "Open log folder",
 
     nav_categories: "Categories",
     categories_title: "Categories",
@@ -258,6 +260,7 @@ pub static STRINGS: Strings = Strings {
     bank_col_account: "At the bank",
     bank_col_link: "Goes into",
     bank_col_last: "Last sync",
+    bank_card_hint: "A debit card's purchases usually show in its current account too: sync only one of them.",
     bank_never: "never",
     bank_not_linked: "— don't sync —",
     bank_not_shared: "Not included in the current authorisation.",

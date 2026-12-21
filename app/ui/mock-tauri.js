@@ -94,12 +94,16 @@
       redirect_url: "https://localhost/personal-finance" },
     connections: [
       { id: uuid(7001), bank: "Novo Banco", active: true, valid_until: "2027-06-15", accounts: [
-        { id: uuid(7002), name: "Conta Ordem", iban_masked: "…1234", currency: "EUR", account_id: accounts[0].id, shared: true,
+        { id: uuid(7002), name: "Conta Ordem", iban_masked: "…1234", is_card: false, currency: "EUR", account_id: accounts[0].id, shared: true,
           last_synced_at: "2026-12-21T08:15:00", last_error: null },
-        { id: uuid(7003), name: "Conta Poupança", iban_masked: "…5678", currency: "EUR", account_id: null, shared: true,
+        { id: uuid(7003), name: "Conta Poupança", iban_masked: "…5678", is_card: false, currency: "EUR", account_id: null, shared: true,
+          last_synced_at: null, last_error: null },
+        { id: uuid(7006), name: "TITULAR EXEMPLO", iban_masked: "…7060", is_card: true, currency: "EUR", account_id: null, shared: true,
+          last_synced_at: null, last_error: null },
+        { id: uuid(7007), name: "TITULAR EXEMPLO", iban_masked: null, is_card: true, currency: "EUR", account_id: null, shared: true,
           last_synced_at: null, last_error: null } ] },
       { id: uuid(7004), bank: "Banco Best", active: false, valid_until: "2026-12-19", accounts: [
-        { id: uuid(7005), name: "Conta Ordem", iban_masked: "…9012", currency: "EUR", account_id: accounts[1].id, shared: true,
+        { id: uuid(7005), name: "Conta Ordem", iban_masked: "…9012", is_card: false, currency: "EUR", account_id: accounts[1].id, shared: true,
           last_synced_at: "2026-12-19T07:40:00", last_error: "Session is expired (EXPIRED_SESSION)" } ] },
     ],
   };
@@ -109,6 +113,8 @@
     imported_data: () => ({ transactions: txs.length, manual: txs.filter((t) => t.source === "manual").length,
       imports: txs.length ? 2 : 0, linked_accounts: bank.connections.flatMap((c) => c.accounts).filter((a) => a.account_id).length }),
     clear_imported_data: () => { const n = txs.length; txs = []; return n; },
+    open_log_folder: () => null,
+    ui_crashed: () => null,
     bank_status: () => bank,
     save_bank_settings: ({ settings }) => { bank.settings = settings; bank.configured = true; return null; },
     pick_key_file: () => "C:\\Users\\exemplo\\enablebanking.pem",
@@ -119,7 +125,7 @@
       const old = bank.connections.find((c) => c.id === renewing.id);
       if (old) { old.active = true; old.valid_until = "2027-06-19"; old.accounts.forEach((a) => { a.last_error = null; }); }
       else bank.connections.push({ id: uuid(nextId++), bank: renewing.bank, active: true, valid_until: "2027-06-19", accounts: [
-        { id: uuid(nextId++), name: "Conta Ordem", iban_masked: "…3456", currency: "EUR", account_id: null, shared: true,
+        { id: uuid(nextId++), name: "Conta Ordem", iban_masked: "…3456", is_card: false, currency: "EUR", account_id: null, shared: true,
           last_synced_at: null, last_error: null } ] });
       return null;
     },

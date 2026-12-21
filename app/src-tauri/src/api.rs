@@ -411,6 +411,7 @@ pub async fn bank_status(store: &Store, config: &AppConfig) -> Result<dto::BankS
                     id: a.id,
                     name: a.name,
                     iban_masked: a.iban_masked,
+                    is_card: a.is_card,
                     currency: a.currency,
                     account_id: a.account_id,
                     shared: a.uid.is_some(),

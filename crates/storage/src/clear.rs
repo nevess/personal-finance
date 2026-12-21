@@ -55,6 +55,7 @@ impl Store {
             .exec(&db_tx)
             .await?;
         db_tx.commit().await?;
+        tracing::info!("imported data cleared: {deleted} transactions deleted");
         Ok(deleted)
     }
 }
