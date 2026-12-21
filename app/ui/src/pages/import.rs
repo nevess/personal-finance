@@ -1,0 +1,212 @@
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use pf_api::{ImportRequest, ImportResult};
+use uuid::Uuid;
+
+use crate::components::{AccountSelect, amount_view};
+use crate::i18n::{Strings, fill};
+use crate::{AppCtx, tauri};
+
+#[component]
+pub fn ImportPage() -> impl IntoView {
+    let ctx = expect_context::<AppCtx>();
+    let t = ctx.t();
+    let formats = LocalResource::new(tauri::list_formats);
+    let account = RwSignal::new(None::<Uuid>);
+    let format = RwSignal::new("novobanco".to_string());
+    let path = RwSignal::new(String::new());
+    let result = RwSignal::new(None::<ImportResult>);
+    let busy = RwSignal::new(false);
+
+    // Default to the first account once accounts are loaded.
+    Effect::new(move || {
+        if account.get().is_none()
+            && let Some(first) = ctx.accounts().first()
+        {
+            account.set(Some(first.id));
+        }
+    });
+
+    let pick = move |_| {
+        spawn_local(async move {
+            match tauri::pick_import_file().await {
+                Ok(Some(p)) => {
+                    path.set(p);
+                    result.set(None);
+                }
+                Ok(None) => {}
+                Err(e) => ctx.error(e),
+            }
+        });
+    };
+
+    let run = move |dry_run: bool, force: bool| {
+        let Some(account_id) = account.get_untracked() else {
+            ctx.error(t.need_account);
+            return;
+        };
+        if path.get_untracked().trim().is_empty() {
+            ctx.error(t.need_file);
+            return;
+        }
+        let request =
+            ImportRequest { path: path.get_untracked(), account_id, format: format.get_untracked(), dry_run, force };
+        busy.set(true);
+        spawn_local(async move {
+            match tauri::import_file(request).await {
+                Ok(r) => {
+                    if let ImportResult::Imported { inserted, duplicates, summary, .. } = &r {
+                        let mut message = fill(t.imported_toast, &[("inserted", inserted), ("duplicates", duplicates)]);
+                        if let Some(s) = summary {
+                            message.push(' ');
+                            message.push_str(&t.summary_text(s));
+                        }
+                        ctx.notify(message);
+                        ctx.changed();
+                    }
+                    result.set(Some(r));
+                }
+                Err(e) => {
+                    result.set(None);
+                    ctx.error(e);
+                }
+            }
+            busy.set(false);
+        });
+    };
+
+    let ready = move || account.get().is_some() && !path.get().trim().is_empty() && !busy.get();
+
+    view! {
+        <header class="page-head">
+            <div>
+                <h1>{t.import_title}</h1>
+                <p class="sub">{t.import_sub}</p>
+            </div>
+        </header>
+        <section class="card form-grid">
+            <label>
+                {t.field_account}
+                <AccountSelect value=account on_change=Callback::new(move |v| account.set(v)) />
+            </label>
+            <label>
+                {t.field_format}
+                <select on:change=move |ev| format.set(event_target_value(&ev))>
+                    {move || {
+                        formats
+                            .get()
+                            .and_then(Result::ok)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|f| {
+                                let id = f.id.clone();
+                                view! { <option value=f.id selected=move || format.get() == id>{f.description}</option> }
+                            })
+                            .collect_view()
+                    }}
+                </select>
+            </label>
+            <label class="wide">
+                {t.field_file}
+                <div class="file-row">
+                    <input
+                        type="text"
+                        placeholder="C:\\Users\\…\\Downloads\\extrato.xls"
+                        prop:value=move || path.get()
+                        on:change=move |ev| {
+                            path.set(event_target_value(&ev));
+                            result.set(None);
+                        }
+                    />
+                    <button on:click=pick>{t.choose_file}</button>
+                </div>
+            </label>
+            <div class="wide buttons">
+                <button prop:disabled=move || !ready() on:click=move |_| run(true, false)>
+                    {t.preview}
+                </button>
+                <button class="primary" prop:disabled=move || !ready() on:click=move |_| run(false, false)>
+                    {move || if busy.get() { t.working } else { t.import_button }}
+                </button>
+            </div>
+        </section>
+        {move || result.get().map(|r| result_view(t, r, move || run(false, true)))}
+    }
+}
+
+fn warnings_view(warnings: Vec<String>) -> impl IntoView {
+    (!warnings.is_empty()).then(|| {
+        view! {
+            <ul class="warnings">
+                {warnings.into_iter().map(|w| view! { <li>{w}</li> }).collect_view()}
+            </ul>
+        }
+    })
+}
+
+fn result_view(t: &'static Strings, result: ImportResult, force: impl Fn() + Copy + Send + Sync + 'static) -> AnyView {
+    match result {
+        ImportResult::DryRun { rows, warnings } => {
+            let out: i64 = rows.iter().filter(|r| r.amount_minor < 0).map(|r| -r.amount_minor).sum();
+            let inc: i64 = rows.iter().filter(|r| r.amount_minor > 0).map(|r| r.amount_minor).sum();
+            view! {
+                <section class="card">
+                    <h2>{t.preview_title}</h2>
+                    <p class="count">
+                        {fill(t.preview_count, &[("n", &rows.len()), ("in", &t.money(inc)), ("out", &t.money(out))])}
+                    </p>
+                    {warnings_view(warnings)}
+                    <table class="data">
+                        <thead>
+                            <tr>
+                                <th>{t.col_date}</th>
+                                <th>{t.col_type}</th>
+                                <th class="num">{t.col_amount}</th>
+                                <th class="num">{t.col_balance}</th>
+                                <th>{t.col_description}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {rows
+                                .into_iter()
+                                .map(|r| {
+                                    view! {
+                                        <tr>
+                                            <td class="date">{r.booking_date.format(t.format.date).to_string()}</td>
+                                            <td class="muted">{r.operation_type.unwrap_or_default()}</td>
+                                            <td class="num">{amount_view(t, r.amount_minor, None)}</td>
+                                            <td class="num muted">
+                                                {r.balance_after_minor.map(|b| t.number(b)).unwrap_or_default()}
+                                            </td>
+                                            <td class="desc">
+                                                <div class="desc-main">{r.description}</div>
+                                            </td>
+                                        </tr>
+                                    }
+                                })
+                                .collect_view()}
+                        </tbody>
+                    </table>
+                </section>
+            }
+            .into_any()
+        }
+        ImportResult::AlreadyImported { imported_at, inserted } => view! {
+            <section class="card notice">
+                <p>{fill(t.already_imported, &[("when", &imported_at), ("n", &inserted)])}</p>
+                <p class="muted">{t.already_safe}</p>
+                <button on:click=move |_| force()>{t.import_anyway}</button>
+            </section>
+        }
+        .into_any(),
+        ImportResult::Imported { inserted, duplicates, warnings, summary } => view! {
+            <section class="card notice success">
+                <h2>{fill(t.imported_title, &[("n", &inserted)])}</h2>
+                <p>{fill(t.skipped, &[("n", &duplicates)])}</p>
+                {summary.map(|s| view! { <p>{fill(t.categorised, &[("summary", &t.summary_text(&s))])}</p> })}
+                {warnings_view(warnings)}
+            </section>
+        }
+        .into_any(),
+    }
+}

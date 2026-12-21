@@ -1,0 +1,13 @@
+[package]
+name = "pf-api"
+description = "Types exchanged between the desktop backend (Tauri) and the Leptos UI. Builds for native and wasm32."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# Explicit versions (not workspace deps): the UI builds this crate for
+# wasm32, where uuid's random generators and chrono's clock aren't wanted.
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", default-features = false, features = ["serde"] }

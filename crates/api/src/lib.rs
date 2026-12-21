@@ -1,0 +1,286 @@
+//! Request and response types of the desktop app's commands. The backend
+//! (Tauri, native) and the UI (Leptos, wasm32) both use these, so the two
+//! sides can't drift apart. Enum-like values travel as their lowercase
+//! names ("expense", "merchant", "debit"...), as stored in the database.
+
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// Wrapper for commands that take no arguments (Tauri expects an object).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NoArgs {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppInfo {
+    pub version: String,
+    /// Connection string with the password hidden.
+    pub database: String,
+    pub backend: String,
+    pub instance_id: String,
+    /// Set when the database couldn't be opened; every other command fails.
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Account {
+    pub id: Uuid,
+    pub name: String,
+    pub institution: String,
+    pub account_type: String,
+    pub currency: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewAccount {
+    pub name: String,
+    pub institution: String,
+    pub account_type: String,
+    pub currency: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportFormat {
+    pub id: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportRequest {
+    pub path: String,
+    pub account_id: Uuid,
+    /// Bundled format id or a path to a format file.
+    pub format: String,
+    pub dry_run: bool,
+    pub force: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParsedRow {
+    pub booking_date: NaiveDate,
+    pub value_date: Option<NaiveDate>,
+    pub operation_type: Option<String>,
+    pub amount_minor: i64,
+    pub balance_after_minor: Option<i64>,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CategoriseSummary {
+    pub total: usize,
+    pub manual: usize,
+    pub transfers: usize,
+    pub by_rule: usize,
+    pub by_merchant: usize,
+    pub uncategorised: usize,
+    pub changed: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ImportResult {
+    DryRun { rows: Vec<ParsedRow>, warnings: Vec<String> },
+    AlreadyImported { imported_at: String, inserted: i32 },
+    Imported { inserted: usize, duplicates: usize, warnings: Vec<String>, summary: Option<CategoriseSummary> },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TxQuery {
+    pub account_id: Option<Uuid>,
+    pub from: Option<NaiveDate>,
+    pub to: Option<NaiveDate>,
+    /// This category and its sub-categories.
+    pub category_id: Option<Uuid>,
+    pub uncategorised: bool,
+    /// Case- and accent-insensitive text in the description.
+    pub search: Option<String>,
+    pub limit: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Transaction {
+    pub id: Uuid,
+    pub account_id: Uuid,
+    pub account_name: String,
+    pub booking_date: NaiveDate,
+    pub amount_minor: i64,
+    pub currency: String,
+    pub description: String,
+    pub operation_type: Option<String>,
+    pub merchant: Option<String>,
+    pub category_id: Option<Uuid>,
+    /// Full path, e.g. "Alimentação > Supermercado".
+    pub category: Option<String>,
+    /// none, rule, merchant, transfer, manual.
+    pub source: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Category {
+    pub id: Uuid,
+    pub parent_id: Option<Uuid>,
+    pub name: String,
+    pub path: String,
+    pub depth: usize,
+    /// expense, income, transfer, ignore.
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetCategory {
+    pub txn_id: Uuid,
+    /// `None` hands the transaction back to automatic categorisation.
+    pub category_id: Option<Uuid>,
+    pub create_rule: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManualResult {
+    pub merchant: Option<String>,
+    /// Description of the rule created, if any.
+    pub rule: Option<String>,
+    pub summary: CategoriseSummary,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rule {
+    pub id: Uuid,
+    pub short_id: String,
+    pub priority: i32,
+    /// description, merchant, type.
+    pub field: String,
+    /// contains, word, equals, starts_with, regex.
+    pub op: String,
+    pub pattern: String,
+    /// any, debit, credit.
+    pub direction: String,
+    pub amount_min: Option<i64>,
+    pub amount_max: Option<i64>,
+    pub account_id: Option<Uuid>,
+    pub category_id: Uuid,
+    pub category: String,
+    pub builtin: bool,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleDraft {
+    pub field: String,
+    pub op: String,
+    pub pattern: String,
+    pub direction: String,
+    pub amount_min: Option<i64>,
+    pub amount_max: Option<i64>,
+    pub account_id: Option<Uuid>,
+    pub category_id: Uuid,
+    pub priority: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RulePreview {
+    pub count: usize,
+    /// Matches categorised by hand, which the rule won't change.
+    pub manual: usize,
+    /// Newest first, at most 20.
+    pub examples: Vec<PreviewRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreviewRow {
+    pub booking_date: NaiveDate,
+    pub amount_minor: i64,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReportQuery {
+    /// "YYYY-MM"
+    pub from: String,
+    pub months: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    /// "YYYY-MM" per column.
+    pub months: Vec<String>,
+    pub rows: Vec<ReportRow>,
+    pub uncategorised: Vec<i64>,
+    pub uncategorised_count: usize,
+    pub total_spending: Vec<i64>,
+    pub income: Vec<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReportRow {
+    pub category: String,
+    pub per_month: Vec<i64>,
+    pub total: i64,
+}
+
+/// Formats minor units the Portuguese way: `-1.234,56`. Same output as
+/// `pf_domain::money::format_minor`, kept here so the UI doesn't depend on
+/// the domain crate.
+pub fn format_amount(minor: i64) -> String {
+    let abs = minor.unsigned_abs();
+    let int = (abs / 100).to_string();
+    let mut grouped = String::with_capacity(int.len() + int.len() / 3);
+    for (i, c) in int.chars().enumerate() {
+        if i > 0 && (int.len() - i).is_multiple_of(3) {
+            grouped.push('.');
+        }
+        grouped.push(c);
+    }
+    format!("{}{grouped},{:02}", if minor < 0 { "-" } else { "" }, abs % 100)
+}
+
+/// Parses "12", "12,5" or "1.234,56" (also with "." as decimal separator
+/// when there's no comma) into minor units. For form inputs.
+pub fn parse_amount_input(text: &str) -> Option<i64> {
+    let t = text.trim().replace([' ', '€'], "");
+    if t.is_empty() {
+        return None;
+    }
+    let normalised = if t.contains(',') { t.replace('.', "").replace(',', ".") } else { t };
+    let (int, frac) = normalised.split_once('.').unwrap_or((&normalised, ""));
+    if int.is_empty() && frac.is_empty() || frac.len() > 2 {
+        return None;
+    }
+    let digits = |s: &str| s.chars().all(|c| c.is_ascii_digit());
+    if !digits(int.trim_start_matches('-')) || !digits(frac) {
+        return None;
+    }
+    let negative = int.starts_with('-');
+    let int: i64 = int.trim_start_matches('-').parse().unwrap_or(0);
+    let frac: i64 = format!("{frac:0<2}").parse().ok()?;
+    let value = int.checked_mul(100)?.checked_add(frac)?;
+    Some(if negative { -value } else { value })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_like_the_domain_crate() {
+        assert_eq!(format_amount(-123_456), "-1.234,56");
+        assert_eq!(format_amount(5), "0,05");
+    }
+
+    #[test]
+    fn parses_form_amounts() {
+        assert_eq!(parse_amount_input("12"), Some(1_200));
+        assert_eq!(parse_amount_input("12,5"), Some(1_250));
+        assert_eq!(parse_amount_input("1.234,56 €"), Some(123_456));
+        assert_eq!(parse_amount_input("12.50"), Some(1_250));
+        assert_eq!(parse_amount_input(""), None);
+        assert_eq!(parse_amount_input("1,234"), None);
+        assert_eq!(parse_amount_input("abc"), None);
+    }
+
+    #[test]
+    fn import_result_is_tagged() {
+        let r = ImportResult::AlreadyImported { imported_at: "x".into(), inserted: 1 };
+        let json = format!("{:?}", r);
+        assert!(json.contains("AlreadyImported"));
+    }
+}

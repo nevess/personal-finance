@@ -1,0 +1,23 @@
+# Banco Best home banking: account movements, export to Excel.
+# The file is an Excel 2003 XML Spreadsheet (UTF-8) despite the .xls name.
+# The preamble grows with the number of account holders; the header row is
+# found automatically.
+
+name = "Banco Best - Movimentos de conta (Excel)"
+file_type = "spreadsheet-xml"
+
+# "Data movimento" cells look like "21-12-2026|000736321230|PTG".
+date_column = "Data movimento"
+value_date_column = "Data valor"
+date_format = "%d-%m-%Y"
+operation_type_column = "Tipo de operação"   # CRÉDITOS, TRANSFERÊNCIAS, ...
+description_columns = ["Desc."]
+balance_column = "Saldo"
+
+# "Valor" is always positive; "Tipo" says D (debit) or C (credit).
+[amount]
+kind = "with_direction"
+column = "Valor"
+direction = "Tipo"
+debit_marker = "D"
+credit_marker = "C"

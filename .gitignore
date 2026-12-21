@@ -1,0 +1,7 @@
+/target
+*.db
+*.db-shm
+*.db-wal
+/app/ui/dist
+/app/ui/target
+/app/src-tauri/gen

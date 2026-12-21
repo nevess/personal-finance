@@ -1,0 +1,87 @@
+//! Calls into the Tauri backend (`window.__TAURI__.core.invoke`, enabled by
+//! `withGlobalTauri`) and the typed wrappers for each command.
+
+use pf_api::*;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use uuid::Uuid;
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(catch, js_namespace = ["window", "__TAURI__", "core"], js_name = invoke)]
+    async fn tauri_invoke(cmd: &str, args: JsValue) -> Result<JsValue, JsValue>;
+}
+
+fn js_error(e: JsValue) -> String {
+    if let Some(s) = e.as_string() {
+        return s;
+    }
+    js_sys::Reflect::get(&e, &"message".into())
+        .ok()
+        .and_then(|m| m.as_string())
+        .map(|m| format!("{m} (is the app running inside Tauri?)"))
+        .unwrap_or_else(|| format!("{e:?}"))
+}
+
+/// Invokes `cmd` with `{ key: value }` (or `{}` without a key).
+async fn call<V: Serialize, R: DeserializeOwned>(cmd: &str, arg: Option<(&str, &V)>) -> Result<R, String> {
+    let serializer = serde_wasm_bindgen::Serializer::json_compatible();
+    let args = js_sys::Object::new();
+    if let Some((key, value)) = arg {
+        let value = value.serialize(&serializer).map_err(|e| e.to_string())?;
+        js_sys::Reflect::set(&args, &key.into(), &value).map_err(js_error)?;
+    }
+    let result = tauri_invoke(cmd, args.into()).await.map_err(js_error)?;
+    serde_wasm_bindgen::from_value(result).map_err(|e| e.to_string())
+}
+
+async fn call0<R: DeserializeOwned>(cmd: &str) -> Result<R, String> {
+    call::<(), R>(cmd, None).await
+}
+
+pub async fn app_info() -> Result<AppInfo, String> {
+    call0("app_info").await
+}
+pub async fn list_accounts() -> Result<Vec<Account>, String> {
+    call0("list_accounts").await
+}
+pub async fn create_account(account: NewAccount) -> Result<Account, String> {
+    call("create_account", Some(("account", &account))).await
+}
+pub async fn list_formats() -> Result<Vec<ImportFormat>, String> {
+    call0("list_formats").await
+}
+pub async fn pick_import_file() -> Result<Option<String>, String> {
+    call0("pick_import_file").await
+}
+pub async fn import_file(request: ImportRequest) -> Result<ImportResult, String> {
+    call("import_file", Some(("request", &request))).await
+}
+pub async fn list_transactions(query: TxQuery) -> Result<Vec<Transaction>, String> {
+    call("list_transactions", Some(("query", &query))).await
+}
+pub async fn list_categories() -> Result<Vec<Category>, String> {
+    call0("list_categories").await
+}
+pub async fn set_category(request: SetCategory) -> Result<ManualResult, String> {
+    call("set_category", Some(("request", &request))).await
+}
+pub async fn categorise_all() -> Result<CategoriseSummary, String> {
+    call0("categorise_all").await
+}
+pub async fn list_rules() -> Result<Vec<Rule>, String> {
+    call0("list_rules").await
+}
+pub async fn preview_rule(draft: RuleDraft) -> Result<RulePreview, String> {
+    call("preview_rule", Some(("draft", &draft))).await
+}
+pub async fn add_rule(draft: RuleDraft) -> Result<CategoriseSummary, String> {
+    call("add_rule", Some(("draft", &draft))).await
+}
+pub async fn delete_rule(id: Uuid) -> Result<CategoriseSummary, String> {
+    call("delete_rule", Some(("id", &id))).await
+}
+pub async fn spending_report(query: ReportQuery) -> Result<Report, String> {
+    call("spending_report", Some(("query", &query))).await
+}

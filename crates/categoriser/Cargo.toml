@@ -1,0 +1,13 @@
+[package]
+name = "pf-categoriser"
+description = "Description normalisation, merchant extraction, rule engine and transfer detection. Pure: no IO."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+pf-domain.workspace = true
+chrono.workspace = true
+regex.workspace = true
+thiserror.workspace = true
+uuid.workspace = true

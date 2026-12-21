@@ -1,0 +1,30 @@
+# Example format: a Portuguese-style CSV export with separate Débito/Crédito
+# columns. Copy this file and adjust it to match your bank's export.
+# Bundled formats for specific banks: run `pf formats`; their definitions
+# are in crates/importers/presets/.
+
+name = "Generic PT (débito/crédito)"
+
+file_type = "auto"         # auto | csv | spreadsheet-xml (Excel 2003 XML, often named .xls)
+delimiter = ";"            # CSV only
+encoding = "auto"          # CSV only: auto | utf-8 | windows-1252
+has_header = true          # the header row is found automatically (first row with all named columns)
+
+# Columns by header name (case-insensitive) or by 0-based index.
+date_column = "Data Mov."
+value_date_column = "Data Valor"
+date_format = "%d-%m-%Y"   # chrono format: %d day, %m month, %Y year
+description_columns = ["Descrição"]
+# operation_type_column = "Tipo"   # the bank's operation code, if the export has one
+balance_column = "Saldo"
+
+decimal_separator = ","
+thousands_separator = "."
+invert_sign = false
+skip_invalid_rows = true   # e.g. a "Total" line at the end
+
+[amount]
+kind = "debit_credit"      # or: kind = "single", column = "Montante"
+                           # or: kind = "with_direction", column = "Valor", direction = "Tipo" (D/C)
+debit = "Débito"
+credit = "Crédito"

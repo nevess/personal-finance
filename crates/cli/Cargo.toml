@@ -1,0 +1,21 @@
+[package]
+name = "pf-cli"
+description = "Command-line tool for personal-finance (dev and power use)."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pf"
+path = "src/main.rs"
+
+[dependencies]
+pf-domain.workspace = true
+pf-importers.workspace = true
+pf-service.workspace = true
+pf-storage.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+clap.workspace = true
+tokio.workspace = true
+uuid.workspace = true

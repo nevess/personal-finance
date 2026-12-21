@@ -1,0 +1,27 @@
+[package]
+name = "pf-ui"
+description = "Leptos UI of the Personal Finance desktop app, built to wasm32 with trunk."
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+pf-api = { path = "../../crates/api" }
+chrono = { version = "0.4", default-features = false, features = ["alloc", "serde"] }
+console_error_panic_hook = "0.1"
+js-sys = "0.3"
+leptos = { version = "0.8", features = ["csr"] }
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+uuid = { version = "1", default-features = false, features = ["serde"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "Storage", "Navigator"] }
+
+# Its own workspace: it builds for wasm32 only (see the root Cargo.toml).
+[workspace]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1

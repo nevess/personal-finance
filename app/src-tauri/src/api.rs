@@ -1,0 +1,296 @@
+//! The command implementations, independent of Tauri so they can be tested
+//! with a plain `Store`. `commands.rs` only adapts them to Tauri.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use anyhow::{Context, Result, bail};
+use chrono::NaiveDate;
+use pf_api as dto;
+use pf_categoriser::fold;
+use pf_domain::defaults::PATH_SEPARATOR;
+use pf_domain::{AccountType, Direction, MatchField, MatchOp};
+use pf_service::categorise::{self, CategoriseSummary};
+use pf_service::import::{ImportReport, ImportRequest, import_file as service_import, load_format};
+use pf_service::report::spending_report as service_report;
+use pf_storage::{NewAccount, NewRule, Store, TxFilter, short_id};
+use uuid::Uuid;
+
+/// Upper bound on rows sent to the UI in one list.
+const MAX_ROWS: u64 = 2_000;
+
+fn summary(s: CategoriseSummary) -> dto::CategoriseSummary {
+    dto::CategoriseSummary {
+        total: s.total,
+        manual: s.manual,
+        transfers: s.transfers,
+        by_rule: s.by_rule,
+        by_merchant: s.by_merchant,
+        uncategorised: s.uncategorised,
+        changed: s.changed,
+    }
+}
+
+pub async fn list_accounts(store: &Store) -> Result<Vec<dto::Account>> {
+    Ok(store
+        .list_accounts()
+        .await?
+        .into_iter()
+        .map(|a| dto::Account {
+            id: a.id,
+            name: a.name,
+            institution: a.institution,
+            account_type: a.account_type.to_string(),
+            currency: a.currency,
+        })
+        .collect())
+}
+
+pub async fn create_account(store: &Store, new: dto::NewAccount) -> Result<dto::Account> {
+    let a = store
+        .create_account(NewAccount {
+            name: new.name,
+            institution: new.institution,
+            account_type: new.account_type.parse::<AccountType>()?,
+            currency: new.currency,
+            iban_masked: None,
+        })
+        .await?;
+    Ok(dto::Account {
+        id: a.id,
+        name: a.name,
+        institution: a.institution,
+        account_type: a.account_type.to_string(),
+        currency: a.currency,
+    })
+}
+
+pub fn list_formats() -> Vec<dto::ImportFormat> {
+    pf_importers::presets::all()
+        .iter()
+        .map(|p| dto::ImportFormat { id: p.id.to_owned(), description: p.description() })
+        .collect()
+}
+
+pub async fn import_file(store: &Store, instance_id: Uuid, req: dto::ImportRequest) -> Result<dto::ImportResult> {
+    let format = load_format(&req.format)?;
+    let account =
+        store.list_accounts().await?.into_iter().find(|a| a.id == req.account_id).context("account not found")?;
+    let report = service_import(
+        store,
+        instance_id,
+        ImportRequest {
+            account: &account,
+            file: Path::new(&req.path),
+            format: &format,
+            dry_run: req.dry_run,
+            force: req.force,
+        },
+    )
+    .await?;
+    Ok(match report {
+        ImportReport::DryRun { transactions, warnings } => dto::ImportResult::DryRun {
+            rows: transactions
+                .into_iter()
+                .map(|t| dto::ParsedRow {
+                    booking_date: t.booking_date,
+                    value_date: t.value_date,
+                    operation_type: t.operation_type,
+                    amount_minor: t.amount_minor,
+                    balance_after_minor: t.balance_after_minor,
+                    description: t.description,
+                })
+                .collect(),
+            warnings,
+        },
+        ImportReport::AlreadyImported(batch) => dto::ImportResult::AlreadyImported {
+            imported_at: batch.imported_at.format("%Y-%m-%d %H:%M UTC").to_string(),
+            inserted: batch.inserted_count,
+        },
+        ImportReport::Imported { outcome, warnings, categorised } => dto::ImportResult::Imported {
+            inserted: outcome.inserted,
+            duplicates: outcome.duplicates(),
+            warnings,
+            summary: categorised.map(summary),
+        },
+    })
+}
+
+pub async fn list_categories(store: &Store) -> Result<Vec<dto::Category>> {
+    Ok(store
+        .list_categories()
+        .await?
+        .into_iter()
+        .filter(|c| !c.archived)
+        .map(|c| dto::Category {
+            id: c.id,
+            parent_id: c.parent_id,
+            name: c.name,
+            path: c.path,
+            depth: c.depth,
+            kind: c.kind.to_string(),
+        })
+        .collect())
+}
+
+pub async fn list_transactions(store: &Store, q: dto::TxQuery) -> Result<Vec<dto::Transaction>> {
+    let category_ids = match q.category_id {
+        Some(root_id) => {
+            let all = store.list_categories().await?;
+            let root = all.iter().find(|c| c.id == root_id).context("category not found")?;
+            let prefix = format!("{}{PATH_SEPARATOR}", root.path);
+            Some(all.iter().filter(|c| c.id == root_id || c.path.starts_with(&prefix)).map(|c| c.id).collect())
+        }
+        None => None,
+    };
+    let search = q.search.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(fold);
+    let limit = q.limit.clamp(1, MAX_ROWS);
+    let rows = store
+        .list_transactions(&TxFilter {
+            account_id: q.account_id,
+            from: q.from,
+            to: q.to,
+            category_ids,
+            uncategorised: q.uncategorised,
+            // Text search filters after the query, so fetch everything then.
+            limit: if search.is_some() { None } else { Some(limit) },
+        })
+        .await?;
+    Ok(rows
+        .into_iter()
+        .filter(|t| search.as_ref().is_none_or(|s| fold(&t.description).contains(s.as_str())))
+        .take(limit as usize)
+        .map(|t| dto::Transaction {
+            id: t.id,
+            account_id: t.account_id,
+            account_name: t.account_name,
+            booking_date: t.booking_date,
+            amount_minor: t.amount_minor,
+            currency: t.currency,
+            description: t.description,
+            operation_type: t.operation_type,
+            merchant: t.merchant,
+            category_id: t.category_id,
+            category: t.category,
+            source: t.category_source.to_string(),
+        })
+        .collect())
+}
+
+pub async fn set_category(store: &Store, req: dto::SetCategory) -> Result<dto::ManualResult> {
+    let category_path = match req.category_id {
+        Some(id) => {
+            Some(store.list_categories().await?.into_iter().find(|c| c.id == id).context("category not found")?.path)
+        }
+        None => None,
+    };
+    let outcome =
+        categorise::set_category(store, &req.txn_id.to_string(), category_path.as_deref(), req.create_rule).await?;
+    Ok(dto::ManualResult {
+        merchant: outcome.merchant,
+        rule: outcome.rule.map(|r| format!("{} {} '{}'", r.field, r.op, r.pattern)),
+        summary: summary(outcome.summary),
+    })
+}
+
+pub async fn categorise_all(store: &Store) -> Result<dto::CategoriseSummary> {
+    Ok(summary(categorise::categorise_all(store).await?))
+}
+
+pub async fn list_rules(store: &Store) -> Result<Vec<dto::Rule>> {
+    let paths: HashMap<Uuid, String> = store.list_categories().await?.into_iter().map(|c| (c.id, c.path)).collect();
+    Ok(store
+        .list_rules()
+        .await?
+        .into_iter()
+        .map(|r| dto::Rule {
+            id: r.id,
+            short_id: short_id(r.id),
+            priority: r.priority,
+            field: r.field.to_string(),
+            op: r.op.to_string(),
+            pattern: r.pattern,
+            direction: r.direction.to_string(),
+            amount_min: r.amount_min,
+            amount_max: r.amount_max,
+            account_id: r.account_id,
+            category: paths.get(&r.category_id).cloned().unwrap_or_default(),
+            category_id: r.category_id,
+            builtin: r.builtin,
+            enabled: r.enabled,
+        })
+        .collect())
+}
+
+fn new_rule(d: dto::RuleDraft) -> Result<NewRule> {
+    if d.pattern.trim().is_empty() {
+        bail!("the pattern is empty");
+    }
+    Ok(NewRule {
+        priority: d.priority,
+        name: None,
+        field: d.field.parse::<MatchField>()?,
+        op: d.op.parse::<MatchOp>()?,
+        pattern: d.pattern,
+        direction: d.direction.parse::<Direction>()?,
+        amount_min: d.amount_min.map(i64::abs),
+        amount_max: d.amount_max.map(i64::abs),
+        account_id: d.account_id,
+        category_id: d.category_id,
+        created_from_txn_id: None,
+    })
+}
+
+pub async fn preview_rule(store: &Store, draft: dto::RuleDraft) -> Result<dto::RulePreview> {
+    let matches = categorise::preview_rule(store, &new_rule(draft)?).await?;
+    Ok(dto::RulePreview {
+        count: matches.len(),
+        manual: matches.iter().filter(|m| m.manual).count(),
+        examples: matches
+            .iter()
+            .take(20)
+            .map(|m| dto::PreviewRow {
+                booking_date: m.row.booking_date,
+                amount_minor: m.row.amount_minor,
+                description: m.row.description_raw.clone(),
+            })
+            .collect(),
+    })
+}
+
+pub async fn add_rule(store: &Store, draft: dto::RuleDraft) -> Result<dto::CategoriseSummary> {
+    categorise::add_rule(store, new_rule(draft)?).await?;
+    categorise_all(store).await
+}
+
+/// Deletes a user rule or disables a built-in one, then re-categorises.
+pub async fn delete_rule(store: &Store, id: Uuid) -> Result<dto::CategoriseSummary> {
+    let rule = store.find_rule(&id.to_string()).await?;
+    if rule.builtin {
+        store.set_rule_enabled(rule.id, false).await?;
+    } else {
+        store.delete_rule(rule.id).await?;
+    }
+    categorise_all(store).await
+}
+
+pub async fn spending_report(store: &Store, q: dto::ReportQuery) -> Result<dto::Report> {
+    let from = NaiveDate::parse_from_str(&format!("{}-01", q.from), "%Y-%m-%d")
+        .with_context(|| format!("'{}' is not YYYY-MM", q.from))?;
+    if q.months == 0 || q.months > 36 {
+        bail!("months must be between 1 and 36");
+    }
+    let r = service_report(store, from, q.months).await?;
+    Ok(dto::Report {
+        months: r.months.iter().map(|m| m.format("%Y-%m").to_string()).collect(),
+        rows: r
+            .rows
+            .into_iter()
+            .map(|row| dto::ReportRow { category: row.category, per_month: row.per_month, total: row.total })
+            .collect(),
+        uncategorised: r.uncategorised,
+        uncategorised_count: r.uncategorised_count,
+        total_spending: r.total_spending,
+        income: r.income,
+    })
+}

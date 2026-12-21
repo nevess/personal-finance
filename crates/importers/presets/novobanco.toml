@@ -1,0 +1,19 @@
+# Novo Banco home banking: Consultas > Saldos e Movimentos > export to Excel.
+# The file is an Excel 2003 XML Spreadsheet (Latin-1) despite the .xls name.
+# Preamble: Conta, Moeda, Data, Contabilístico, Cativo, Disponível, Autorizado.
+
+name = "Novo Banco - Saldos e Movimentos (Excel)"
+file_type = "spreadsheet-xml"
+
+date_column = "Data Operação"
+value_date_column = "Data Valor"
+date_format = "%d-%m-%Y"          # dates are typed cells; used only as a fallback
+operation_type_column = "Tipo"    # TPA, DEB, CRD, TRF, SDD, LEV, ... (sometimes empty)
+description_columns = ["Descrição"]
+balance_column = "Saldo Controlo"
+
+# Débito holds negative numbers, Crédito positive ones; the unused one is "-".
+[amount]
+kind = "debit_credit"
+debit = "Débito"
+credit = "Crédito"

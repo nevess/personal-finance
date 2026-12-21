@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ui-mock",
+      "runtimeExecutable": "trunk",
+      "runtimeArgs": ["serve"],
+      "cwd": "app/ui",
+      "port": 1420
+    }
+  ]
+}

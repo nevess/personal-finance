@@ -1,0 +1,6 @@
+* text=auto
+
+# Byte-exact test fixtures (Latin-1 / UTF-8 bank exports) and images.
+*.xls binary
+*.ico binary
+*.png binary

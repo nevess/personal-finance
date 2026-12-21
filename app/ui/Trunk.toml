@@ -1,0 +1,11 @@
+[build]
+target = "index.html"
+dist = "dist"
+
+[serve]
+# Must match build.devUrl in app/src-tauri/tauri.conf.json.
+port = 1420
+open = false
+
+[watch]
+ignore = ["dist"]

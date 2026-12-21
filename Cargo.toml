@@ -1,0 +1,46 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "app/src-tauri"]
+# The UI builds to wasm32 with trunk; it is its own workspace.
+exclude = ["app/ui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+pf-domain = { path = "crates/domain" }
+pf-importers = { path = "crates/importers" }
+pf-storage = { path = "crates/storage" }
+pf-service = { path = "crates/service" }
+pf-categoriser = { path = "crates/categoriser" }
+
+anyhow = "1"
+thiserror = "2"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+uuid = { version = "1", features = ["v5", "v7", "serde"] }
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+csv = "1"
+regex = "1"
+roxmltree = "0.21"
+encoding_rs = "0.8"
+sha2 = "0.11"
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+clap = { version = "4", features = ["derive", "env"] }
+directories = "6"
+tempfile = "3"
+sea-orm = { version = "2", default-features = false, features = [
+    "macros",
+    "runtime-tokio-rustls",
+    "sqlx-sqlite",
+    "sqlx-postgres",
+    "with-chrono",
+    "with-uuid",
+] }
+sea-orm-migration = { version = "2", default-features = false, features = [
+    "runtime-tokio-rustls",
+    "sqlx-sqlite",
+    "sqlx-postgres",
+] }
