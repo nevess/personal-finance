@@ -482,3 +482,18 @@ pub async fn sync_banks(store: &Store, config: &AppConfig, force: bool) -> Resul
         skipped: synced().map(|s| s.skipped).sum(),
     })
 }
+
+pub async fn imported_data(store: &Store) -> Result<dto::ImportedData> {
+    let d = store.imported_data().await?;
+    Ok(dto::ImportedData {
+        transactions: d.transactions,
+        manual: d.manual,
+        imports: d.imports,
+        linked_accounts: d.linked_accounts,
+    })
+}
+
+/// Returns the number of transactions deleted.
+pub async fn clear_imported_data(store: &Store) -> Result<u64> {
+    Ok(store.clear_imported_data().await?)
+}

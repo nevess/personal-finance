@@ -313,6 +313,22 @@ strings! {
     bank_app_id,
     bank_redirect,
     bank_key,
+    // Clear imported data
+    clear_title,
+    clear_intro,
+    clear_open,
+    clear_empty,
+    clear_warning,
+    clear_transactions,
+    clear_manual,
+    clear_imports,
+    clear_kept,
+    clear_linked,
+    clear_backup,
+    clear_type,
+    clear_word,
+    clear_confirm,
+    clear_done,
 }
 
 impl Strings {

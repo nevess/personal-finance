@@ -387,3 +387,58 @@ fn settings_are_checked_and_saved() {
     let saved = AppConfig::load_or_create(&paths).unwrap();
     assert_eq!(saved.bank_sync, Some(settings("app", &key_file())));
 }
+
+#[tokio::test]
+async fn clearing_removes_only_imported_data() {
+    let s = Setup::connected().await;
+    let rows = [debit("2026-12-01", "5.00", "COMPRA MB CARTAO **** 111* CAFE X        1000-001 LISB")];
+    s.reply(200, page(&rows, None));
+    s.sync(false).await;
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/sample-statement.csv");
+    let format = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/formats/generic-pt-debit-credit.toml");
+    let format = load_format(format.to_str().unwrap()).unwrap();
+    let import = || {
+        let request = ImportRequest { account: &s.account, file: &file, format: &format, dry_run: false, force: false };
+        import_file(&s.store, Uuid::nil(), request)
+    };
+    import().await.unwrap();
+
+    // My own work: a category, a rule made from a transaction, a remembered merchant, a budget.
+    let category = s
+        .store
+        .create_category(pf_storage::NewCategory { name: "Minha".into(), parent_id: None, kind: None })
+        .await
+        .unwrap();
+    let cafe = s.store.list_transactions(&TxFilter::default()).await.unwrap();
+    let cafe = cafe.iter().find(|t| t.description.contains("CAFE X")).unwrap();
+    pf_service::categorise::set_category(&s.store, &cafe.id.to_string(), Some("Minha"), true).await.unwrap();
+    s.store.set_budget(category.id, Utc::now().date_naive(), 100).await.unwrap();
+    let kept = async || {
+        let rules = s.store.list_rules().await.unwrap();
+        (
+            s.store.list_categories().await.unwrap().len(),
+            rules.iter().map(|r| r.id).collect::<Vec<_>>(),
+            s.store.merchant_memory().await.unwrap(),
+            s.store.list_budgets().await.unwrap(),
+            s.store.list_accounts().await.unwrap(),
+        )
+    };
+    let before = kept().await;
+    assert!(!before.2.is_empty());
+
+    let data = s.store.imported_data().await.unwrap();
+    assert_eq!((data.manual, data.imports, data.linked_accounts), (1, 2, 1));
+    assert_eq!(s.store.clear_imported_data().await.unwrap(), data.transactions);
+    let empty = s.store.imported_data().await.unwrap();
+    assert_eq!((empty.transactions, empty.manual, empty.imports), (0, 0, 0));
+    assert_eq!(kept().await, before);
+    assert_eq!(s.connection().await.accounts[0].account_id, Some(s.account.id), "still linked");
+
+    // Starting over: the full history again, categorised with what was learnt.
+    s.reply(200, page(&rows, None));
+    assert_eq!(s.sync(true).await.inserted(), 1);
+    assert!(s.fetches().last().unwrap().ends_with("?strategy=longest"));
+    let again = s.store.list_transactions(&TxFilter::default()).await.unwrap();
+    assert_eq!(again[0].category_id, Some(category.id));
+    assert!(matches!(import().await.unwrap(), ImportReport::Imported { .. }), "the same file isn't refused");
+}

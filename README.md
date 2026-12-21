@@ -125,6 +125,12 @@ Syncing and importing files can be mixed: a transaction that came from one isn't
 - Per command: `--database-url ...` or the `PF_DATABASE_URL` environment variable.
 - `PF_HOME=<dir>` puts the config and the default database in `<dir>` (useful for testing).
 
+### Starting over
+
+"Clear imported data" on the Accounts page (or `pf db clear`) deletes every transaction and the
+import history, after a warning and a typed confirmation. Accounts, categories, rules, remembered
+merchants, budgets and bank connections are kept. It can't be undone, so copy the database first.
+
 ## Tests
 
 ```powershell

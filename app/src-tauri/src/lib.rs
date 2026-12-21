@@ -69,6 +69,8 @@ pub fn run() {
             commands::link_bank_account,
             commands::disconnect_bank,
             commands::sync_banks,
+            commands::imported_data,
+            commands::clear_imported_data,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Personal Finance app");

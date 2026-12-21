@@ -225,3 +225,14 @@ pub async fn disconnect_bank(state: State<'_, AppState>, id: Uuid) -> CmdResult<
 pub async fn sync_banks(state: State<'_, AppState>, force: bool) -> CmdResult<dto::BankSyncResult> {
     api::sync_banks(store(&state)?, &config(&state)?, force).await.map_err(err)
 }
+
+#[tauri::command]
+pub async fn imported_data(state: State<'_, AppState>) -> CmdResult<dto::ImportedData> {
+    api::imported_data(store(&state)?).await.map_err(err)
+}
+
+/// The UI asks for a typed confirmation first.
+#[tauri::command]
+pub async fn clear_imported_data(state: State<'_, AppState>) -> CmdResult<u64> {
+    api::clear_imported_data(store(&state)?).await.map_err(err)
+}

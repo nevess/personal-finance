@@ -130,6 +130,12 @@ pub async fn disconnect_bank(id: Uuid) -> Result<bool, String> {
 pub async fn sync_banks(force: bool) -> Result<BankSyncResult, String> {
     call("sync_banks", Some(("force", &force))).await
 }
+pub async fn imported_data() -> Result<ImportedData, String> {
+    call0("imported_data").await
+}
+pub async fn clear_imported_data() -> Result<u64, String> {
+    call0("clear_imported_data").await
+}
 pub async fn spending_report(query: ReportQuery) -> Result<Report, String> {
     call("spending_report", Some(("query", &query))).await
 }

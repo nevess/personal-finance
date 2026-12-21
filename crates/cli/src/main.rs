@@ -78,6 +78,9 @@ enum ConfigCmd {
 enum DbCmd {
     /// Connection and schema status (applies pending migrations)
     Status,
+    /// Delete every transaction and the import history (asks first).
+    /// Categories, rules, budgets and accounts are kept.
+    Clear,
 }
 
 #[derive(Subcommand)]
@@ -195,6 +198,7 @@ async fn run(cli: Cli) -> Result<()> {
                 println!("latest:       {last}");
             }
         }
+        Command::Db(DbCmd::Clear) => clear(&ctx).await?,
         Command::Account(cmd) => account(&ctx.open_store().await?, cmd).await?,
         Command::Import(args) => import(&ctx, args).await?,
         Command::Formats => {
@@ -223,6 +227,36 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Bank(cmd) => bank::run(&ctx, cmd).await?,
         Command::Budget(cmd) => budget::run(&ctx.open_store().await?, cmd).await?,
     }
+    Ok(())
+}
+
+async fn clear(ctx: &AppContext) -> Result<()> {
+    const WORD: &str = "clear";
+    let store = ctx.open_store().await?;
+    let data = store.imported_data().await?;
+    if data.transactions == 0 && data.imports == 0 {
+        println!("There is no imported data to clear.");
+        return Ok(());
+    }
+    println!("Database: {}\n", redact_url(&ctx.database_url));
+    println!("This permanently deletes, for everyone who uses this database:");
+    println!("  - {} transactions, from files and bank sync, with their notes", data.transactions);
+    println!("  - the category chosen by hand on {} of them", data.manual);
+    println!("  - the history of {} imports", data.imports);
+    println!("Kept: accounts, categories, rules, remembered merchants, budgets and bank connections.");
+    if data.linked_accounts > 0 {
+        println!(
+            "{} accounts are linked to a bank: the next sync downloads what the bank still has, often only 90 days.",
+            data.linked_accounts
+        );
+    }
+    println!("\nIt can't be undone: back up the database first. Type '{WORD}' to go ahead:");
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    if answer.trim() != WORD {
+        bail!("nothing was deleted");
+    }
+    println!("Deleted {} transactions.", store.clear_imported_data().await?);
     Ok(())
 }
 

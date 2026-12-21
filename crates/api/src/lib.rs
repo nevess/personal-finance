@@ -468,3 +468,14 @@ pub struct BankSyncResult {
     /// Transactions that can't be stored (other currency or incomplete).
     pub skipped: usize,
 }
+
+/// What clearing the imported data would delete.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportedData {
+    pub transactions: u64,
+    /// Of those, how many were categorised by hand.
+    pub manual: u64,
+    pub imports: u64,
+    /// Accounts linked to a bank: the next sync downloads their history again.
+    pub linked_accounts: u64,
+}

@@ -106,6 +106,9 @@
   let renewing = null;
 
   const handlers = {
+    imported_data: () => ({ transactions: txs.length, manual: txs.filter((t) => t.source === "manual").length,
+      imports: txs.length ? 2 : 0, linked_accounts: bank.connections.flatMap((c) => c.accounts).filter((a) => a.account_id).length }),
+    clear_imported_data: () => { const n = txs.length; txs = []; return n; },
     bank_status: () => bank,
     save_bank_settings: ({ settings }) => { bank.settings = settings; bank.configured = true; return null; },
     pick_key_file: () => "C:\\Users\\exemplo\\enablebanking.pem",
