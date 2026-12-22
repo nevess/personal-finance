@@ -142,6 +142,32 @@ pub struct Transaction {
     pub category: Option<String>,
     /// none, rule, merchant, transfer, manual.
     pub source: String,
+    /// For a transaction without a category: one to consider.
+    #[serde(default)]
+    pub suggestion: Option<Suggestion>,
+}
+
+/// A category offered, never applied, for a transaction that has none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Suggestion {
+    pub category_id: Uuid,
+    /// Full path.
+    pub category: String,
+    /// The merchant or description of the transaction it resembles.
+    pub like: String,
+}
+
+/// Categories for several transactions at once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetCategories {
+    pub changes: Vec<CategoryChange>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CategoryChange {
+    pub txn_id: Uuid,
+    /// `None` hands the transaction back to automatic categorisation.
+    pub category_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -99,6 +99,9 @@ pub async fn delete_category(request: DeleteCategory) -> Result<CategoriseSummar
 pub async fn set_category(request: SetCategory) -> Result<ManualResult, String> {
     call("set_category", Some(("request", &request))).await
 }
+pub async fn set_categories(request: SetCategories) -> Result<CategoriseSummary, String> {
+    call("set_categories", Some(("request", &request))).await
+}
 pub async fn categorise_all() -> Result<CategoriseSummary, String> {
     call0("categorise_all").await
 }

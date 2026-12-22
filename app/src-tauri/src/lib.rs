@@ -58,6 +58,7 @@ pub fn run() {
             commands::set_category_archived,
             commands::delete_category,
             commands::set_category,
+            commands::set_categories,
             commands::categorise_all,
             commands::list_rules,
             commands::preview_rule,

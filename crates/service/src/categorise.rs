@@ -7,7 +7,8 @@ use anyhow::{Context, Result, anyhow, bail};
 use pf_categoriser::engine::validate_rule;
 use pf_categoriser::transfers::looks_like_transfer;
 use pf_categoriser::{
-    Decision, Engine, Facts, RuleSpec, TransferCandidate, extract_merchant, normalise_description, pair_transfers,
+    Decision, Engine, Example, Facts, RuleSpec, Suggester, TransferCandidate, extract_merchant, normalise_description,
+    pair_transfers,
 };
 use pf_domain::defaults::transfer_group_id;
 use pf_domain::{CategoryKind, CategorySource, Direction, MatchField, MatchOp};
@@ -266,6 +267,73 @@ pub async fn set_category(
 
     let summary = categorise_all(store).await?;
     Ok(ManualOutcome { txn_id, merchant: n.merchant, rule, summary })
+}
+
+/// Categorises several transactions by hand in one go (`None` hands one
+/// back to the automatic categorisation), remembering each merchant, then
+/// re-categorises the rest once.
+pub async fn set_categories(store: &Store, changes: &[(Uuid, Option<Uuid>)]) -> Result<CategoriseSummary> {
+    let known: std::collections::HashSet<Uuid> = store.list_categories().await?.into_iter().map(|c| c.id).collect();
+    let rows: HashMap<Uuid, CategorisationRow> =
+        store.categorisation_rows().await?.into_iter().map(|r| (r.id, r)).collect();
+    // Nothing is changed unless all of it can be.
+    for (txn_id, category_id) in changes {
+        if !rows.contains_key(txn_id) {
+            bail!("transaction not found");
+        }
+        if category_id.is_some_and(|id| !known.contains(&id)) {
+            bail!("category not found");
+        }
+    }
+    for (txn_id, category_id) in changes {
+        store.set_manual_category(*txn_id, *category_id).await?;
+        if let Some(merchant) = normalise(&rows[txn_id]).merchant {
+            store.remember_merchant(&merchant, *category_id).await?;
+        }
+    }
+    categorise_all(store).await
+}
+
+/// A category offered for a transaction that has none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Suggested {
+    pub category_id: Uuid,
+    /// The merchant or description of the transaction it resembles.
+    pub like: String,
+}
+
+/// Suggestions for the uncategorised transactions, from the categorised
+/// ones they resemble. Never applied: they are for the person to confirm.
+pub async fn suggest_categories(store: &Store) -> Result<HashMap<Uuid, Suggested>> {
+    let rows = store.categorisation_rows().await?;
+    let archived: std::collections::HashSet<Uuid> =
+        store.list_categories().await?.into_iter().filter(|c| c.archived).map(|c| c.id).collect();
+    // Transfers are paired by amount and date, not by what they say.
+    let learn_from: Vec<(&CategorisationRow, Uuid)> = rows
+        .iter()
+        .filter(|r| r.category_source != CategorySource::Transfer)
+        .filter_map(|r| r.category_id.filter(|id| !archived.contains(id)).map(|id| (r, id)))
+        .collect();
+    let examples: Vec<Example<'_>> = learn_from
+        .iter()
+        .map(|(r, category_id)| Example {
+            text: &r.description_raw,
+            debit: r.amount_minor < 0,
+            category_id: *category_id,
+        })
+        .collect();
+    let suggester = Suggester::new(&examples);
+    Ok(rows
+        .iter()
+        .filter(|r| r.category_id.is_none())
+        .filter_map(|r| {
+            let suggestion = suggester.suggest(&r.description_raw, r.amount_minor < 0)?;
+            let example = learn_from[suggestion.example].0;
+            let like = extract_merchant(&example.description_raw)
+                .unwrap_or_else(|| normalise_description(&example.description_raw));
+            Some((r.id, Suggested { category_id: suggestion.category_id, like }))
+        })
+        .collect())
 }
 
 /// Validates and stores a rule. Call [`categorise_all`] afterwards to apply it.

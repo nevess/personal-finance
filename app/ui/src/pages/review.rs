@@ -1,9 +1,11 @@
+use std::collections::HashSet;
+
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use pf_api::TxQuery;
+use pf_api::{CategoryChange, Transaction, TxQuery};
 
 use crate::components::Loading;
-use crate::components::{Sort, TxTable, tx_sort};
+use crate::components::{Sort, TxTable, apply_categories, tx_sort};
 use crate::i18n::fill;
 use crate::{AppCtx, Page, tauri};
 
@@ -13,6 +15,7 @@ pub fn ReviewPage() -> impl IntoView {
     let ctx = expect_context::<AppCtx>();
     let t = ctx.t();
     let sort = RwSignal::<Sort>::new(None);
+    let selection = RwSignal::new(HashSet::new());
     let rows = LocalResource::new(move || {
         ctx.data_version.track();
         tauri::list_transactions(TxQuery {
@@ -83,12 +86,35 @@ pub fn ReviewPage() -> impl IntoView {
                 let out: i64 = list.iter().filter(|x| x.amount_minor < 0).map(|x| -x.amount_minor).sum();
                 view! {
                     <section class="card">
-                        <p class="count">{fill(t.review_count, &[("n", &list.len()), ("out", &t.money(out))])}</p>
-                        <TxTable rows=list sort=sort />
+                        <div class="list-head">
+                            <p class="count">{fill(t.review_count, &[("n", &list.len()), ("out", &t.money(out))])}</p>
+                            {accept_all(ctx, &list)}
+                        </div>
+                        <TxTable rows=list sort=sort selection=selection />
                     </section>
                 }
                     .into_any()
             }
         }}
     }
+}
+
+/// A button that takes every suggestion on the page, when there are any.
+fn accept_all(ctx: AppCtx, list: &[Transaction]) -> impl IntoView + use<> {
+    let t = ctx.t();
+    let suggested: Vec<CategoryChange> = list
+        .iter()
+        .filter_map(|tx| Some(CategoryChange { txn_id: tx.id, category_id: Some(tx.suggestion.as_ref()?.category_id) }))
+        .collect();
+    (!suggested.is_empty()).then(|| {
+        let n = suggested.len();
+        // They had no category, so that is what Undo goes back to.
+        let undo: Vec<CategoryChange> =
+            suggested.iter().map(|c| CategoryChange { txn_id: c.txn_id, category_id: None }).collect();
+        view! {
+            <button on:click=move |_| {
+                apply_categories(ctx, suggested.clone(), undo.clone(), fill(t.suggestions_done, &[("n", &n)]))
+            }>{fill(t.accept_suggestions, &[("n", &n)])}</button>
+        }
+    })
 }

@@ -1,12 +1,13 @@
 //! Pieces shared by several pages.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{Datelike, NaiveDate};
 use leptos::html::Input;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use pf_api::{SetCategory, Transaction, TxSort};
+use pf_api::{CategoryChange, SetCategories, SetCategory, Transaction, TxSort};
 use uuid::Uuid;
 use wasm_bindgen::JsCast;
 
@@ -228,15 +229,60 @@ fn undo_category(ctx: AppCtx, txn_id: Uuid, category_id: Option<Uuid>) -> Undo {
     })
 }
 
+/// Categorises several transactions in one step and offers to undo it.
+/// `undo` puts each back where it was. Uses only app-wide state: the rows
+/// are rebuilt, or gone, by the time the notice is answered.
+pub fn apply_categories(ctx: AppCtx, changes: Vec<CategoryChange>, undo: Vec<CategoryChange>, message: String) {
+    spawn_local(async move {
+        match tauri::set_categories(SetCategories { changes }).await {
+            Ok(_) => {
+                ctx.notify_undo(
+                    message,
+                    Arc::new(move || {
+                        let changes = undo.clone();
+                        spawn_local(async move {
+                            match tauri::set_categories(SetCategories { changes }).await {
+                                Ok(_) => {
+                                    ctx.notify(ctx.t().undone);
+                                    ctx.changed();
+                                }
+                                Err(e) => ctx.error(e),
+                            }
+                        });
+                    }),
+                );
+                ctx.changed();
+            }
+            Err(e) => ctx.error(e),
+        }
+    });
+}
+
+/// The category Undo puts a transaction back to: its own if it was chosen
+/// by hand, none if the rules chose it (they will again).
+pub fn category_before(tx: &Transaction) -> Option<Uuid> {
+    if tx.source == "manual" { tx.category_id } else { None }
+}
+
+/// The rows ticked in a transaction table, for categorising several at once.
+pub type Selection = RwSignal<HashSet<Uuid>>;
+
 /// One transaction. Picking a category saves it at once; the notice offers
 /// "Undo", and the next row's picker takes the focus.
 #[component]
-pub fn TxRow(tx: Transaction, #[prop(optional_no_strip)] next: Option<Uuid>) -> impl IntoView {
+pub fn TxRow(
+    tx: Transaction,
+    #[prop(optional_no_strip)] next: Option<Uuid>,
+    selection: Selection,
+    /// Ticked or unticked; `true` with Shift held, to take the rows in between.
+    on_tick: Callback<(Uuid, bool)>,
+) -> impl IntoView {
     let ctx = expect_context::<AppCtx>();
     let t = ctx.t();
     let original = tx.category_id;
-    // Undoing gives an automatic choice back to the rules.
-    let undo_to = if tx.source == "manual" { original } else { None };
+    let undo_to = category_before(&tx);
+    // Offered only while it has no category.
+    let suggestion = tx.suggestion.clone().filter(|_| original.is_none());
     let selected = RwSignal::new(original);
     let make_rule = RwSignal::new(false);
     let saving = RwSignal::new(false);
@@ -312,7 +358,15 @@ pub fn TxRow(tx: Transaction, #[prop(optional_no_strip)] next: Option<Uuid>) -> 
         None => (tx.description.clone(), None),
     };
     view! {
-        <tr>
+        <tr class:selected=move || selection.with(|s| s.contains(&txn_id))>
+            <td class="tick">
+                <input
+                    type="checkbox"
+                    aria-label=t.select_row
+                    prop:checked=move || selection.with(|s| s.contains(&txn_id))
+                    on:click=move |ev| on_tick.run((txn_id, ev.shift_key()))
+                />
+            </td>
             <td class="date">{tx.booking_date.format(t.format.date).to_string()}</td>
             <td class="account">{tx.account_name.clone()}</td>
             <td class="num">{amount}</td>
@@ -331,6 +385,26 @@ pub fn TxRow(tx: Transaction, #[prop(optional_no_strip)] next: Option<Uuid>) -> 
                     node_ref=picker
                 />
                 <div class="cat-meta">
+                    {suggestion
+                        .map(|s| {
+                            let id = s.category_id;
+                            let name = s.category.rsplit(" > ").next().unwrap_or(&s.category).to_owned();
+                            let why = fill(t.suggestion_title, &[("category", &s.category), ("like", &s.like)]);
+                            view! {
+                                <button
+                                    class="suggest"
+                                    title=why
+                                    prop:disabled=move || saving.get()
+                                    on:click=move |_| {
+                                        selected.set(Some(id));
+                                        commit();
+                                    }
+                                >
+                                    <span aria-hidden="true">"✦ "</span>
+                                    {name}
+                                </button>
+                            }
+                        })}
                     <span class="source">{status}</span>
                     <label class="rule-toggle" title=t.rule_toggle_title>
                         <input
@@ -387,7 +461,7 @@ pub fn tx_sort(sort: Sort) -> Option<TxSort> {
 /// The transactions, in the order they came, with headings that set `sort`.
 /// The page puts it in its query, so the backend orders all of them.
 #[component]
-pub fn TxTable(rows: Vec<Transaction>, sort: RwSignal<Sort>) -> impl IntoView {
+pub fn TxTable(rows: Vec<Transaction>, sort: RwSignal<Sort>, selection: Selection) -> impl IntoView {
     let ctx = expect_context::<AppCtx>();
     let t = ctx.t();
     let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
@@ -395,10 +469,70 @@ pub fn TxTable(rows: Vec<Transaction>, sort: RwSignal<Sort>) -> impl IntoView {
     if ctx.focus_txn.get_untracked().is_some_and(|id| !ids.contains(&id)) {
         ctx.focus_txn.set(ids.first().copied());
     }
+    // Rows that left the list (categorised, filtered out) leave the selection.
+    if selection.with_untracked(|s| s.iter().any(|id| !ids.contains(id))) {
+        selection.update(|s| s.retain(|id| ids.contains(id)));
+    }
+    let order = StoredValue::new(ids.clone());
+    let undo_to: HashMap<Uuid, Option<Uuid>> = rows.iter().map(|tx| (tx.id, category_before(tx))).collect();
+    let undo_to = StoredValue::new(undo_to);
+
+    // The last row ticked: Shift takes everything from there to here.
+    let anchor = StoredValue::new(None::<usize>);
+    let on_tick = Callback::new(move |(id, shift): (Uuid, bool)| {
+        let Some(at) = order.with_value(|ids| ids.iter().position(|i| *i == id)) else { return };
+        let ticked = !selection.with_untracked(|s| s.contains(&id));
+        let from = anchor.get_value().filter(|_| shift).unwrap_or(at);
+        let (first, last) = (from.min(at), from.max(at));
+        selection.update(|s| {
+            for id in order.with_value(|ids| ids[first..=last].to_vec()) {
+                if ticked {
+                    s.insert(id);
+                } else {
+                    s.remove(&id);
+                }
+            }
+        });
+        anchor.set_value(Some(at));
+    });
+    let all_ticked =
+        move || selection.with(|s| order.with_value(|ids| !ids.is_empty() && ids.iter().all(|id| s.contains(id))));
+    let tick_all = move |_| {
+        if all_ticked() {
+            selection.set(HashSet::new());
+        } else {
+            selection.set(order.with_value(|ids| ids.iter().copied().collect()));
+        }
+    };
+    // One category for everything ticked, with one Undo.
+    let categorise = Callback::new(move |category_id: Option<Uuid>| {
+        let ticked: Vec<Uuid> = order
+            .with_value(|ids| ids.clone())
+            .into_iter()
+            .filter(|id| selection.with_untracked(|s| s.contains(id)))
+            .collect();
+        let Some(category_id) = category_id.filter(|_| !ticked.is_empty()) else { return };
+        let name = ctx
+            .categories
+            .get_untracked()
+            .and_then(Result::ok)
+            .and_then(|all| all.into_iter().find(|c| c.id == category_id))
+            .map(|c| c.path)
+            .unwrap_or_default();
+        let changes = ticked.iter().map(|id| CategoryChange { txn_id: *id, category_id: Some(category_id) }).collect();
+        let undo = ticked
+            .iter()
+            .map(|id| CategoryChange { txn_id: *id, category_id: undo_to.with_value(|u| u.get(id).copied().flatten()) })
+            .collect();
+        let message = fill(t.bulk_done, &[("n", &ticked.len()), ("category", &name)]);
+        selection.set(HashSet::new());
+        apply_categories(ctx, changes, undo, message);
+    });
+
     let body = rows
         .into_iter()
         .enumerate()
-        .map(|(i, tx)| view! { <TxRow tx=tx next=ids.get(i + 1).copied() /> })
+        .map(|(i, tx)| view! { <TxRow tx=tx next=ids.get(i + 1).copied() selection=selection on_tick=on_tick /> })
         .collect_view();
     let heading = move |key: SortKey, label: &'static str, class: &'static str| {
         let direction = move || sort.get().filter(|(k, _)| *k == key).map(|(_, descending)| descending);
@@ -426,9 +560,38 @@ pub fn TxTable(rows: Vec<Transaction>, sort: RwSignal<Sort>) -> impl IntoView {
         }
     };
     view! {
+        {move || {
+            let ticked = selection.with(HashSet::len);
+            (ticked > 0)
+                .then(|| {
+                    view! {
+                        <div class="bulk-bar" role="region" aria-label=t.bulk_choose>
+                            <strong>{fill(t.selected_n, &[("n", &ticked)])}</strong>
+                            <CategoryPicker
+                                value=Signal::stored(None)
+                                on_change=categorise
+                                label=t.bulk_choose
+                                placeholder=t.bulk_choose
+                            />
+                            <button class="ghost" on:click=move |_| selection.set(HashSet::new())>
+                                {t.clear_selection}
+                            </button>
+                        </div>
+                    }
+                })
+        }}
         <table class="data tx">
             <thead>
                 <tr>
+                    <th scope="col" class="tick">
+                        <input
+                            type="checkbox"
+                            aria-label=t.select_all
+                            prop:checked=all_ticked
+                            prop:indeterminate=move || !all_ticked() && selection.with(|s| !s.is_empty())
+                            on:click=tick_all
+                        />
+                    </th>
                     {heading(SortKey::Date, t.col_date, "")}
                     {heading(SortKey::Account, t.col_account, "")}
                     {heading(SortKey::Amount, t.col_amount, "num")}

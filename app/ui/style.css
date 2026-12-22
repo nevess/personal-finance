@@ -233,6 +233,25 @@ table.data td > input, table.data td > select { width: 100%; min-width: 0; }
 .category-select { max-width: 200px; }
 table.tx .picker { width: 200px; }
 
+/* Ticking rows, and the bar that categorises everything ticked. */
+table.data th.tick, table.data td.tick { width: 1%; padding-right: 2px; }
+td.tick input, th.tick input { margin: 0; vertical-align: middle; cursor: pointer; }
+table.data tbody tr.selected, table.data tbody tr.selected:hover { background: var(--accent-soft); }
+.bulk-bar {
+  position: sticky; top: -24px; z-index: 15; display: flex; align-items: center; gap: 12px; margin-bottom: 8px;
+  padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); border: 1px solid var(--accent);
+}
+.bulk-bar .picker { width: 240px; }
+.bulk-bar .picker-input::placeholder { color: var(--ink); }
+.list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.list-head .count { margin: 0; }
+/* A suggested category: one click takes it. */
+button.suggest, button.suggest:hover:not(:disabled) {
+  padding: 0 7px; border-radius: 999px; border: 1px dashed var(--accent); background: transparent;
+  color: var(--accent); font-size: 12px; line-height: 18px; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+}
+button.suggest:hover:not(:disabled) { background: var(--accent-soft); border-style: solid; }
+
 /* Category picker: a field you type into, with its list below (or above). */
 .picker { position: relative; }
 .picker::after {

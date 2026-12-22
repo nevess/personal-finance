@@ -151,6 +151,17 @@ strings! {
     col_date, col_account, col_amount, col_description, col_category, col_type, col_balance, col_total,
     col_priority, col_when, col_text, col_direction, col_name, col_institution, col_currency,
     source_rule, source_merchant, source_transfer, source_manual, source_ml,
+    select_all, select_row, bulk_choose, clear_selection,
+    /// {n}
+    selected_n,
+    /// {n} {category}
+    bulk_done,
+    /// {category} {like}
+    suggestion_title,
+    /// {n}
+    accept_suggestions,
+    /// {n}
+    suggestions_done,
     rule_toggle, rule_toggle_title, saved, see_transactions, undo, undone, no_category_match, category_cleared,
     /// {category}
     categorised_as,

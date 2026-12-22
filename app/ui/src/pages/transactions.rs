@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::time::Duration;
 
 use chrono::NaiveDate;
@@ -44,6 +45,7 @@ pub fn TransactionsPage() -> impl IntoView {
     let to = RwSignal::new(preset.to);
     let limit = RwSignal::new(PAGE);
     let sort = RwSignal::<Sort>::new(None);
+    let selection = RwSignal::new(HashSet::new());
 
     let date = |s: String| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok();
     let rows = LocalResource::new(move || {
@@ -143,7 +145,7 @@ pub fn TransactionsPage() -> impl IntoView {
                         <p class="count">
                             {fill(t.tx_count, &[("n", &list.len()), ("in", &t.money(inc)), ("out", &t.money(out))])}
                         </p>
-                        <TxTable rows=list sort=sort />
+                        <TxTable rows=list sort=sort selection=selection />
                         {more
                             .then(|| {
                                 view! {

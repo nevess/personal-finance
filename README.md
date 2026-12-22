@@ -8,7 +8,8 @@ and categorises my spending. The design is in [docs/design.md](docs/design.md).
 - accounts, and import with deduplication, using bundled formats for the Excel exports of
   **Novo Banco** and **Banco Best** (Banco CTT still to do)
 - automatic categorisation: a default Portuguese category tree and starter rules, your own
-  rules, merchant memory, and detection of transfers between your accounts
+  rules, merchant memory, detection of transfers between your accounts, and suggestions for
+  the rest from similar transactions (never applied without you)
 - a review flow and a monthly spending report
 - automatic bank sync through Enable Banking (see [Bank sync](#bank-sync))
 
@@ -19,7 +20,7 @@ and categorises my spending. The design is in [docs/design.md](docs/design.md).
 | `crates/domain` | Types, money parsing and formatting, dedup fingerprints. No IO. |
 | `crates/importers` | Bank export parsers. Reads CSV and Excel 2003 XML (what banks call `.xls`) into a table, then maps the columns using a TOML format. Bundled bank formats are in `presets/`. |
 | `crates/openbanking` | Client for the Enable Banking (PSD2) API, and the mapping of its transactions. |
-| `crates/categoriser` | Description normalisation, merchant extraction, the rule engine and transfer pairing. Pure, no IO. |
+| `crates/categoriser` | Description normalisation, merchant extraction, the rule engine, transfer pairing and category suggestions. Pure, no IO. |
 | `crates/storage` | SeaORM entities, migrations, and the `Store` (SQLite + Postgres) |
 | `crates/service` | Use cases and config, shared by the CLI and the desktop app |
 | `crates/cli` | The `pf` binary |
@@ -59,8 +60,8 @@ transactions (the first-run screens) and `?mock=many` has 480 (paging).
 | Page | What it is for |
 |---|---|
 | Overview | The month at a glance: spent, income, what is left, budget status, top categories, latest transactions. Opens first. |
-| Review | Transactions without a category. Choosing one saves it at once (with Undo) and moves to the next. |
-| Transactions | Everything, with search, filters, sorting and "show more". Categories are changed in place. |
+| Review | Transactions without a category. Choosing one saves it at once (with Undo) and moves to the next. Similar past transactions give suggestions to accept, one by one or all together. |
+| Transactions | Everything, with search, filters, sorting and "show more". Categories are changed in place, or for several ticked rows at once. |
 | Spending | Money out per top-level category and month: chart and table. A figure opens its transactions. |
 | Budgets | A monthly limit per category, with pace and status. |
 | Import | A bank export from a file (chosen, typed or dropped on the window), with preview, and the history of past imports. |

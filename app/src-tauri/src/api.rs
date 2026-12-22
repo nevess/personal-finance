@@ -265,10 +265,28 @@ pub async fn list_transactions(store: &Store, q: dto::TxQuery) -> Result<Vec<dto
     if let Some(sort) = &q.sort {
         sort_transactions(&mut rows, sort)?;
     }
+    let rows: Vec<TransactionRecord> = rows.into_iter().take(limit as usize).collect();
+    // Only worked out when something on the page has no category.
+    let suggestions = if rows.iter().any(|t| t.category_id.is_none()) {
+        categorise::suggest_categories(store).await?
+    } else {
+        HashMap::new()
+    };
+    let paths: HashMap<Uuid, String> = if suggestions.is_empty() {
+        HashMap::new()
+    } else {
+        store.list_categories().await?.into_iter().map(|c| (c.id, c.path)).collect()
+    };
     Ok(rows
         .into_iter()
-        .take(limit as usize)
         .map(|t| dto::Transaction {
+            suggestion: suggestions.get(&t.id).filter(|_| t.category_id.is_none()).and_then(|s| {
+                Some(dto::Suggestion {
+                    category_id: s.category_id,
+                    category: paths.get(&s.category_id)?.clone(),
+                    like: s.like.clone(),
+                })
+            }),
             id: t.id,
             account_id: t.account_id,
             account_name: t.account_name,
@@ -299,6 +317,12 @@ pub async fn set_category(store: &Store, req: dto::SetCategory) -> Result<dto::M
         rule: outcome.rule.map(|r| format!("{} {} '{}'", r.field, r.op, r.pattern)),
         summary: summary(outcome.summary),
     })
+}
+
+/// Categorises several transactions by hand in one go, then re-categorises once.
+pub async fn set_categories(store: &Store, req: dto::SetCategories) -> Result<dto::CategoriseSummary> {
+    let changes: Vec<(Uuid, Option<Uuid>)> = req.changes.iter().map(|c| (c.txn_id, c.category_id)).collect();
+    Ok(summary(categorise::set_categories(store, &changes).await?))
 }
 
 pub async fn categorise_all(store: &Store) -> Result<dto::CategoriseSummary> {

@@ -382,3 +382,84 @@ async fn editing_rules_and_accounts() {
     assert!(left.is_empty());
     assert_eq!(api::list_rules(&store).await.unwrap().iter().filter(|r| !r.builtin).count(), 1, "rules stay");
 }
+
+#[tokio::test]
+async fn suggestions_and_categorising_several() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store(&sqlite_url(&dir.path().join("pf.db"))).await.unwrap();
+    let account = api::create_account(
+        &store,
+        dto::NewAccount {
+            name: "Conta".into(),
+            institution: "Banco".into(),
+            account_type: "current".into(),
+            currency: "EUR".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let txs = vec![
+        tx(2, -1_250, "COMPRA MB CARTAO **** 111* GRELHADOS ZXQ        3000-001 COIM"),
+        tx(3, -900, "COMPRA MB CARTAO **** 222* GRELHADOS ZXQ        4000-001 PORT"),
+        tx(4, -1_100, "COMPRA MB CARTAO **** 111* GRELHADOS ZXQ NORTE  4000-001 PORT"),
+        tx(5, -500, "COMPRA MB CARTAO **** 111* LOJA WYK             1000-001 LISB"),
+    ];
+    let fps = fingerprints(account.id, &txs);
+    store
+        .record_import(NewImport {
+            account_id: account.id,
+            source: ImportSource::File,
+            file_name: None,
+            file_hash: None,
+            instance_id: Uuid::now_v7(),
+            currency: "EUR".into(),
+            rows: txs.into_iter().zip(fps).collect(),
+        })
+        .await
+        .unwrap();
+    api::categorise_all(&store).await.unwrap();
+
+    // Oldest first: the four above, in order.
+    let list = || async {
+        let sort = Some(dto::TxSort { key: "date".into(), descending: false });
+        api::list_transactions(&store, dto::TxQuery { limit: 10, sort, ..Default::default() }).await.unwrap()
+    };
+    let before = list().await;
+    assert!(before.iter().all(|t| t.category.is_none() && t.suggestion.is_none()), "nothing to learn from yet");
+
+    let categories = api::list_categories(&store).await.unwrap();
+    let category = |path: &str| categories.iter().find(|c| c.path == path).unwrap().id;
+    let restaurants = category("Alimentação > Restauração");
+    let change = |txn_id, category_id| dto::CategoryChange { txn_id, category_id };
+
+    // One by hand: the same merchant follows by itself, a similar one gets a suggestion.
+    let one = dto::SetCategories { changes: vec![change(before[0].id, Some(restaurants))] };
+    assert_eq!(api::set_categories(&store, one).await.unwrap().by_merchant, 1);
+    let after = list().await;
+    assert_eq!((after[0].source.as_str(), after[1].source.as_str()), ("manual", "merchant"));
+    let suggestion = after[2].suggestion.clone().expect("the northern branch resembles the others");
+    assert_eq!(
+        (suggestion.category_id, suggestion.category.as_str(), suggestion.like.as_str()),
+        (restaurants, "Alimentação > Restauração", "GRELHADOS ZXQ")
+    );
+    assert_eq!((after[2].category.as_deref(), after[3].suggestion.as_ref()), (None, None), "offered, not applied");
+    assert!(after[0].suggestion.is_none() && after[1].suggestion.is_none(), "only for what has no category");
+
+    // Several at once, each with its own category.
+    let both = dto::SetCategories {
+        changes: vec![change(after[2].id, Some(restaurants)), change(after[3].id, Some(category("Compras")))],
+    };
+    assert_eq!(api::set_categories(&store, both).await.unwrap().uncategorised, 0);
+    let done = list().await;
+    assert_eq!(
+        done.iter().map(|t| t.category.as_deref().unwrap()).collect::<Vec<_>>(),
+        ["Alimentação > Restauração", "Alimentação > Restauração", "Alimentação > Restauração", "Compras"]
+    );
+
+    // Handing one back (what Undo does), and all or nothing when something is wrong.
+    let back = dto::SetCategories { changes: vec![change(done[3].id, None)] };
+    assert_eq!(api::set_categories(&store, back).await.unwrap().uncategorised, 1);
+    let wrong = dto::SetCategories { changes: vec![change(done[3].id, Some(restaurants)), change(Uuid::nil(), None)] };
+    assert!(api::set_categories(&store, wrong).await.is_err());
+    assert_eq!(list().await[3].category, None, "the valid half wasn't applied either");
+}

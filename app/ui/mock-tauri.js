@@ -187,7 +187,10 @@
         const order = of(a) < of(b) ? -1 : of(a) > of(b) ? 1 : 0;
         return query.sort.descending ? -order : order;
       })
-      .slice(0, query.limit || 2000),
+      .slice(0, query.limit || 2000)
+      // One made-up suggestion, to see how they look.
+      .map((t) => (!t.category_id && t.merchant === "QUINTA DO ZE"
+        ? { ...t, suggestion: { category_id: cat("Alimentação > Restauração").id, category: "Alimentação > Restauração", like: "TASCA DO ZE" } } : t)),
     list_categories: () => cats,
     create_category: ({ category }) => {
       const parent = cats.find((c) => c.id === category.parent_id);
@@ -229,6 +232,14 @@
       const c = cats.find((x) => x.id === request.category_id);
       Object.assign(t, { category_id: c ? c.id : null, category: c ? c.path : null, source: c ? "manual" : "none" });
       return { merchant: t.merchant, rule: request.create_rule ? `merchant equals '${t.merchant}'` : null, summary: { ...summary, changed: 0 } };
+    },
+    set_categories: ({ request }) => {
+      request.changes.forEach(({ txn_id, category_id }) => {
+        const t = txs.find((x) => x.id === txn_id);
+        const c = cats.find((x) => x.id === category_id);
+        if (t) Object.assign(t, { category_id: c ? c.id : null, category: c ? c.path : null, source: c ? "manual" : "none" });
+      });
+      return { ...summary, changed: 0 };
     },
     categorise_all: () => summary,
     list_rules: () => rules,

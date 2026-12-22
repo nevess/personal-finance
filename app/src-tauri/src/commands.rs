@@ -124,6 +124,14 @@ pub async fn categorise_all(state: State<'_, AppState>) -> CmdResult<dto::Catego
 }
 
 #[tauri::command]
+pub async fn set_categories(
+    state: State<'_, AppState>,
+    request: dto::SetCategories,
+) -> CmdResult<dto::CategoriseSummary> {
+    api::set_categories(store(&state)?, request).await.map_err(err)
+}
+
+#[tauri::command]
 pub async fn list_rules(state: State<'_, AppState>) -> CmdResult<Vec<dto::Rule>> {
     api::list_rules(store(&state)?).await.map_err(err)
 }
