@@ -471,6 +471,31 @@ async fn clearing_removes_only_imported_data() {
     assert!(matches!(import().await.unwrap(), ImportReport::Imported { .. }), "the same file isn't refused");
 }
 
+/// A log line without its leading `2026-12-22 10:45:16.514`. A line that
+/// doesn't start with a time (the rest of a message that spans lines) is
+/// kept whole, so nothing in it escapes the check.
+fn without_time(line: &str) -> &str {
+    let stamp = line.as_bytes().get(..23).filter(|stamp| {
+        stamp.iter().enumerate().all(|(i, b)| match i {
+            4 | 7 => *b == b'-',
+            10 => *b == b' ',
+            13 | 16 => *b == b':',
+            19 => *b == b'.',
+            _ => b.is_ascii_digit(),
+        })
+    });
+    if stamp.is_some() { &line[23..] } else { line }
+}
+
+#[test]
+fn the_time_is_all_that_is_left_out_of_a_log_line() {
+    assert_eq!(without_time("2026-12-22 10:45:16.987  INFO synced 'Conta': 1 new"), "  INFO synced 'Conta': 1 new");
+    // Anything else stays, digits included.
+    assert_eq!(without_time("  caused by: amount 987.65"), "  caused by: amount 987.65");
+    assert_eq!(without_time("2026-12-22 10:45:16 987 no milliseconds"), "2026-12-22 10:45:16 987 no milliseconds");
+    assert_eq!(without_time("short"), "short");
+}
+
 #[tokio::test]
 async fn the_log_explains_problems_without_private_data() {
     let s = Setup::connected().await;
@@ -502,6 +527,9 @@ async fn the_log_explains_problems_without_private_data() {
 
     let files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().path()).collect();
     let log: String = files.iter().map(|f| std::fs::read_to_string(f).unwrap()).collect();
+    // Without the time each line starts with: its milliseconds can be any
+    // three digits, "987" among them.
+    let log: String = log.lines().map(|line| format!("{}\n", without_time(line))).collect();
     for expected in [
         "syncing 'Conta' from Banco Teste",
         "GET accounts/…/transactions: Error interacting with ASPSP: Service unavailable for [hidden] (ASPSP_ERROR)",
