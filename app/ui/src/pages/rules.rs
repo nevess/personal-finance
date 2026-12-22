@@ -1,10 +1,14 @@
+use std::sync::Arc;
+
+use leptos::html::Input;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use pf_api::{RuleDraft, RulePreview, parse_amount_input};
+use pf_api::{EnableRule, RuleDraft, RulePreview, RuleUpdate, parse_amount_input};
 use uuid::Uuid;
 
-use crate::components::{AccountSelect, CategorySelect, amount_view};
+use crate::components::{AccountSelect, amount_view};
 use crate::i18n::{Strings, fill};
+use crate::picker::CategoryPicker;
 use crate::{AppCtx, tauri};
 
 const FIELDS: [&str; 3] = ["description", "merchant", "type"];
@@ -97,6 +101,39 @@ pub fn RulesPage() -> impl IntoView {
         });
     };
 
+    // The rule the form is changing; `None` while it makes a new one.
+    let editing = RwSignal::new(None::<Uuid>);
+    let pattern_input = NodeRef::<Input>::new();
+    let reset = move || {
+        editing.set(None);
+        pattern.set(String::new());
+        field.set("description".to_string());
+        op.set("contains".to_string());
+        direction.set("debit".to_string());
+        min.set(String::new());
+        max.set(String::new());
+        account.set(None);
+        category.set(None);
+        priority.set(100);
+        preview.set(None);
+    };
+    // Puts a rule of the user's into the form, which is at the top of the page.
+    let edit = move |id: Uuid, d: RuleDraft| {
+        editing.set(Some(id));
+        pattern.set(d.pattern);
+        field.set(d.field);
+        op.set(d.op);
+        direction.set(d.direction);
+        min.set(d.amount_min.map(|v| t.number(v)).unwrap_or_default());
+        max.set(d.amount_max.map(|v| t.number(v)).unwrap_or_default());
+        account.set(d.account_id);
+        category.set(Some(d.category_id));
+        priority.set(d.priority);
+        if let Some(input) = pattern_input.get_untracked() {
+            let _ = input.focus();
+        }
+    };
+
     let save = move |_| {
         let d = match draft() {
             Ok(d) => d,
@@ -104,7 +141,17 @@ pub fn RulesPage() -> impl IntoView {
         };
         busy.set(true);
         spawn_local(async move {
-            match tauri::add_rule(d).await {
+            let changing = editing.get_untracked();
+            let saved = match changing {
+                Some(id) => tauri::update_rule(RuleUpdate { id, draft: d }).await,
+                None => tauri::add_rule(d).await,
+            };
+            match saved {
+                Ok(s) if changing.is_some() => {
+                    ctx.notify(fill(t.rule_saved, &[("summary", &t.summary_text(&s))]));
+                    reset();
+                    ctx.changed();
+                }
                 Ok(s) => {
                     ctx.notify(fill(t.rule_saved, &[("summary", &t.summary_text(&s))]));
                     pattern.set(String::new());
@@ -119,12 +166,58 @@ pub fn RulesPage() -> impl IntoView {
         });
     };
 
-    let delete = move |id: Uuid, builtin: bool| {
+    let enable = move |id: Uuid| {
+        spawn_local(async move {
+            match tauri::set_rule_enabled(EnableRule { id, enabled: true }).await {
+                Ok(_) => {
+                    ctx.notify(t.rule_enabled);
+                    ctx.changed();
+                }
+                Err(e) => ctx.error(e),
+            }
+        });
+    };
+
+    // A rule of your own can be put back from `draft`.
+    let delete = move |id: Uuid, builtin: bool, draft: RuleDraft| {
         spawn_local(async move {
             match tauri::delete_rule(id).await {
-                Ok(s) => {
-                    let what = if builtin { t.builtin_disabled } else { t.rule_deleted };
-                    ctx.notify(format!("{what} {}", t.summary_text(&s)));
+                Ok(_) if builtin => {
+                    ctx.notify_undo(
+                        t.builtin_disabled,
+                        Arc::new(move || {
+                            spawn_local(async move {
+                                match tauri::set_rule_enabled(EnableRule { id, enabled: true }).await {
+                                    Ok(_) => {
+                                        ctx.notify(ctx.t().undone);
+                                        ctx.changed();
+                                    }
+                                    Err(e) => ctx.error(e),
+                                }
+                            });
+                        }),
+                    );
+                    ctx.changed();
+                }
+                Ok(_) => {
+                    if editing.get_untracked() == Some(id) {
+                        reset();
+                    }
+                    ctx.notify_undo(
+                        t.rule_deleted,
+                        Arc::new(move || {
+                            let draft = draft.clone();
+                            spawn_local(async move {
+                                match tauri::add_rule(draft).await {
+                                    Ok(_) => {
+                                        ctx.notify(ctx.t().undone);
+                                        ctx.changed();
+                                    }
+                                    Err(e) => ctx.error(e),
+                                }
+                            });
+                        }),
+                    );
                     ctx.changed();
                 }
                 Err(e) => ctx.error(e),
@@ -141,7 +234,7 @@ pub fn RulesPage() -> impl IntoView {
         </header>
 
         <section class="card">
-            <h2>{t.new_rule}</h2>
+            <h2>{move || if editing.get().is_some() { t.edit_rule } else { t.new_rule }}</h2>
             <div class="form-grid">
                 <label>
                     {t.field_when}
@@ -160,6 +253,7 @@ pub fn RulesPage() -> impl IntoView {
                     <input
                         type="text"
                         placeholder=t.text_placeholder
+                        node_ref=pattern_input
                         prop:value=move || pattern.get()
                         on:input=move |ev| pattern.set(event_target_value(&ev))
                     />
@@ -196,7 +290,12 @@ pub fn RulesPage() -> impl IntoView {
                 </label>
                 <label>
                     {t.field_category}
-                    <CategorySelect value=category on_change=Callback::new(move |v| category.set(v)) placeholder=t.choose_option />
+                    <CategoryPicker
+                        label=t.field_category
+                        value=category
+                        on_change=Callback::new(move |v| category.set(v))
+                        placeholder=t.choose_option
+                    />
                 </label>
                 <label>
                     {t.field_priority}
@@ -216,8 +315,11 @@ pub fn RulesPage() -> impl IntoView {
                     prop:disabled=move || busy.get() || pattern.get().trim().is_empty() || category.get().is_none()
                     on:click=save
                 >
-                    {t.save_rule}
+                    {move || if editing.get().is_some() { t.save_changes } else { t.save_rule }}
                 </button>
+                {move || {
+                    editing.get().is_some().then(|| view! { <button class="ghost" on:click=move |_| reset()>{t.cancel}</button> })
+                }}
             </div>
             {move || {
                 preview
@@ -277,13 +379,13 @@ pub fn RulesPage() -> impl IntoView {
                         <table class="data">
                             <thead>
                                 <tr>
-                                    <th class="num">{t.col_priority}</th>
-                                    <th>{t.col_when}</th>
-                                    <th>{t.col_text}</th>
-                                    <th>{t.col_direction}</th>
-                                    <th>{t.col_amount}</th>
-                                    <th>{t.col_category}</th>
-                                    <th></th>
+                                    <th scope="col" class="num">{t.col_priority}</th>
+                                    <th scope="col">{t.col_when}</th>
+                                    <th scope="col">{t.col_text}</th>
+                                    <th scope="col">{t.col_direction}</th>
+                                    <th scope="col">{t.col_amount}</th>
+                                    <th scope="col">{t.col_category}</th>
+                                    <th scope="col"></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -291,6 +393,17 @@ pub fn RulesPage() -> impl IntoView {
                                     .into_iter()
                                     .map(|r| {
                                         let (id, builtin) = (r.id, r.builtin);
+                                        let draft = RuleDraft {
+                                            field: r.field.clone(),
+                                            op: r.op.clone(),
+                                            pattern: r.pattern.clone(),
+                                            direction: r.direction.clone(),
+                                            amount_min: r.amount_min,
+                                            amount_max: r.amount_max,
+                                            account_id: r.account_id,
+                                            category_id: r.category_id,
+                                            priority: r.priority,
+                                        };
                                         let amount = match (r.amount_min, r.amount_max) {
                                             (None, None) => String::new(),
                                             (a, b) => format!(
@@ -300,7 +413,7 @@ pub fn RulesPage() -> impl IntoView {
                                             ),
                                         };
                                         view! {
-                                            <tr class:disabled=!r.enabled>
+                                            <tr class:disabled=!r.enabled class:editing=move || editing.get() == Some(id)>
                                                 <td class="num">{r.priority}</td>
                                                 <td>{format!("{} {}", t.field_label(&r.field), t.op_label(&r.op))}</td>
                                                 <td><code>{r.pattern}</code></td>
@@ -310,14 +423,30 @@ pub fn RulesPage() -> impl IntoView {
                                                 <td class="actions">
                                                     {builtin.then(|| view! { <span class="tag">{t.tag_builtin}</span> })}
                                                     {(!r.enabled).then(|| view! { <span class="tag">{t.tag_disabled}</span> })}
-                                                    {r.enabled
+                                                    {(!builtin)
                                                         .then(|| {
+                                                            let draft = draft.clone();
                                                             view! {
-                                                                <button class="ghost small" on:click=move |_| delete(id, builtin)>
-                                                                    {if builtin { t.disable } else { t.delete }}
+                                                                <button class="ghost small" on:click=move |_| edit(id, draft.clone())>
+                                                                    {t.edit}
                                                                 </button>
                                                             }
                                                         })}
+                                                    {if r.enabled {
+                                                        view! {
+                                                            <button class="ghost small" on:click=move |_| delete(id, builtin, draft.clone())>
+                                                                {if builtin { t.disable } else { t.delete }}
+                                                            </button>
+                                                        }
+                                                            .into_any()
+                                                    } else {
+                                                        view! {
+                                                            <button class="ghost small" on:click=move |_| enable(id)>
+                                                                {t.enable}
+                                                            </button>
+                                                        }
+                                                            .into_any()
+                                                    }}
                                                 </td>
                                             </tr>
                                         }

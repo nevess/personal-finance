@@ -314,6 +314,32 @@ impl Store {
         rule_record(model)
     }
 
+    /// Replaces what a rule of the user's matches and assigns. Built-in rules
+    /// can only be switched off and on.
+    pub async fn update_rule(&self, id: Uuid, new: NewRule) -> Result<RuleRecord> {
+        let existing = rule::Entity::find_by_id(id)
+            .one(&self.db)
+            .await?
+            .ok_or_else(|| StoreError::Invalid("that rule no longer exists".into()))?;
+        if existing.builtin {
+            return Err(StoreError::Invalid("built-in rules can't be changed; disable it and add your own".into()));
+        }
+        let version = existing.version;
+        let mut model: rule::ActiveModel = existing.into();
+        model.priority = Set(new.priority);
+        model.match_field = Set(new.field.as_str().to_owned());
+        model.match_op = Set(new.op.as_str().to_owned());
+        model.pattern = Set(new.pattern.trim().to_owned());
+        model.direction = Set(new.direction.as_str().to_owned());
+        model.amount_min = Set(new.amount_min);
+        model.amount_max = Set(new.amount_max);
+        model.account_id = Set(new.account_id);
+        model.category_id = Set(new.category_id);
+        model.version = Set(version + 1);
+        model.updated_at = Set(Utc::now());
+        rule_record(model.update(&self.db).await?)
+    }
+
     /// Finds a rule by full id or by the end of its id (as `pf` displays it).
     pub async fn find_rule(&self, key: &str) -> Result<RuleRecord> {
         let rules = self.list_rules().await?;

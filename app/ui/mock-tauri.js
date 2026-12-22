@@ -137,12 +137,26 @@
     },
     disconnect_bank: ({ id }) => { bank.connections = bank.connections.filter((c) => c.id !== id); return true; },
     sync_banks: ({ force }) => ({ accounts: force ? 1 : 0, failed: 0, inserted: 0, skipped: 0 }),
+    open_link: () => null,
     app_info: () => ({ version: "0.1.0", database: "mock", backend: "Mock", instance_id: uuid(9), error: null }),
-    list_accounts: () => accounts,
+    list_accounts: () => accounts.map((a) => ({ ...a, transactions: txs.filter((t) => t.account_id === a.id).length })),
+    update_account: ({ request }) => {
+      const a = accounts.find((x) => x.id === request.id);
+      if (accounts.some((x) => x !== a && x.name.toLowerCase() === request.name.trim().toLowerCase())) throw `an account named '${request.name.trim()}' already exists`;
+      Object.assign(a, { name: request.name.trim(), institution: request.institution.trim(), account_type: request.account_type });
+      return { ...a, transactions: 0 };
+    },
+    delete_account: ({ id }) => {
+      const n = txs.filter((t) => t.account_id === id).length;
+      const a = accounts.find((x) => x.id === id);
+      if (n) throw `'${a.name}' is still in use (${n} transactions); only an unused account can be deleted`;
+      accounts.splice(accounts.indexOf(a), 1);
+      return null;
+    },
     create_account: ({ account }) => {
       const a = { id: uuid(10 + accounts.length), ...account };
       accounts.push(a);
-      return a;
+      return { ...a, transactions: 0 };
     },
     list_formats: () => [
       { id: "novobanco", description: "Novo Banco - Saldos e Movimentos (Excel)" },
@@ -153,10 +167,14 @@
       ? { kind: "dry_run", warnings: [], rows: txs.map((t) => ({ booking_date: t.booking_date, value_date: null,
           operation_type: "TPA", amount_minor: t.amount_minor, balance_after_minor: 100000, description: t.description })) }
       : { kind: "imported", inserted: 8, duplicates: 0, warnings: [], summary },
-    list_transactions: ({ query }) => txs
+    // ?mock=empty has no transactions; ?mock=many has 480, to try "show more".
+    list_transactions: ({ query }) => ({ empty: [], many: Array.from({ length: 60 }).flatMap((_, k) => txs.map((t, i) => ({ ...t, id: uuid(100000 + k * 100 + i) }))) }[new URLSearchParams(location.search).get("mock")] || txs)
       .filter((t) => !query.uncategorised || !t.category_id)
       .filter((t) => !query.search || t.description.toLowerCase().includes(query.search.toLowerCase()))
-      .filter((t) => !query.account_id || t.account_id === query.account_id),
+      .filter((t) => !query.account_id || t.account_id === query.account_id)
+      .filter((t) => !query.category_id || (t.category || "").startsWith(cats.find((c) => c.id === query.category_id).path))
+      .filter((t) => (!query.from || t.booking_date >= query.from) && (!query.to || t.booking_date <= query.to))
+      .slice(0, query.limit || 2000),
     list_categories: () => cats,
     create_category: ({ category }) => {
       const parent = cats.find((c) => c.id === category.parent_id);
@@ -197,7 +215,7 @@
       const t = txs.find((x) => x.id === request.txn_id);
       const c = cats.find((x) => x.id === request.category_id);
       Object.assign(t, { category_id: c ? c.id : null, category: c ? c.path : null, source: c ? "manual" : "none" });
-      return { merchant: t.merchant, rule: request.create_rule ? `merchant equals '${t.merchant}'` : null, summary };
+      return { merchant: t.merchant, rule: request.create_rule ? `merchant equals '${t.merchant}'` : null, summary: { ...summary, changed: 0 } };
     },
     categorise_all: () => summary,
     list_rules: () => rules,
@@ -206,8 +224,24 @@
       return { count: hits.length, manual: 0, examples: hits.map((t) => ({
         booking_date: t.booking_date, amount_minor: t.amount_minor, description: t.description })) };
     },
-    add_rule: () => summary,
-    delete_rule: () => summary,
+    add_rule: ({ draft }) => {
+      const id = uuid(6000 + rules.length);
+      rules.unshift({ ...draft, id, short_id: id.slice(-8), builtin: false, enabled: true,
+        category: cats.find((c) => c.id === draft.category_id).path });
+      return summary;
+    },
+    update_rule: ({ request }) => {
+      const r = rules.find((x) => x.id === request.id);
+      if (r.builtin) throw "built-in rules can't be changed; disable it and add your own";
+      Object.assign(r, request.draft, { category: cats.find((c) => c.id === request.draft.category_id).path });
+      return summary;
+    },
+    set_rule_enabled: ({ request }) => { rules.find((x) => x.id === request.id).enabled = request.enabled; return summary; },
+    delete_rule: ({ id }) => {
+      const r = rules.find((x) => x.id === id);
+      if (r.builtin) r.enabled = false; else rules.splice(rules.indexOf(r), 1);
+      return summary;
+    },
     budget_report: ({ query }) => {
       const elapsed = query.month === "2026-12" ? 21 / 31 : null;
       const status = (b, s, e) => (s > b ? "over" : s * 10 >= b * 9 || (e != null && s > 0 && s * 10 > e * 11) ? "warning" : "ok");
@@ -242,6 +276,8 @@
   };
 
   window.__TAURI__ = {
+    // `__mockEvents["tauri://drag-drop"]({ payload: { paths: ["C:\\x.xls"] } })` in the console drops a file.
+    event: { listen: async (name, handler) => { (window.__mockEvents ||= {})[name] = handler; return () => { delete window.__mockEvents[name]; }; } },
     core: {
       invoke: async (cmd, args) => {
         await new Promise((r) => setTimeout(r, 120));

@@ -118,7 +118,23 @@ macro_rules! strings {
 strings! {
     // Shell
     nav_review, nav_transactions, nav_import, nav_rules, nav_report, nav_accounts,
-    language, db_error,
+    /// {bank}
+    sync_renew,
+    /// {n}
+    sync_problems,
+    /// {when}
+    sync_last,
+    nav_overview,
+    /// {month}
+    overview_sub,
+    overview_first_run, overview_spent, overview_income, overview_left, overview_review, overview_review_note,
+    /// {change} {month}
+    overview_versus,
+    overview_budgets, overview_no_budgets,
+    /// {over} {near} {ok}
+    overview_budget_counts,
+    overview_top, overview_recent,
+    language, db_error, nav_group_insights, nav_group_setup, settings_title, settings_sub,
     // Shared
     loading, save, saving, none_option, choose_option, all_accounts, all_categories, any_account,
     /// {rule} {merchant} {transfers} {uncategorised}
@@ -126,27 +142,29 @@ strings! {
     col_date, col_account, col_amount, col_description, col_category, col_type, col_balance, col_total,
     col_priority, col_when, col_text, col_direction, col_name, col_institution, col_currency,
     source_rule, source_merchant, source_transfer, source_manual, source_ml,
-    rule_toggle, rule_toggle_title, saved,
-    /// {merchant}
-    merchant_remembered,
+    rule_toggle, rule_toggle_title, saved, see_transactions, undo, undone, no_category_match, category_cleared,
+    /// {category}
+    categorised_as,
+    /// {n}
+    similar_followed,
     /// {rule}
     rule_created,
     // Review
     review_title, review_sub, rerun,
     /// {summary}
     rerun_done,
-    caught_up_title, caught_up_text,
+    caught_up_title, caught_up_text, first_run_title, first_run_text, first_run_import,
     /// {n} {out}
     review_count,
     // Transactions
     tx_title, tx_sub, search_placeholder, uncategorised_only, from, to,
     /// {n}
-    show_n,
+    show_more,
     clear, no_match,
     /// {n} {in} {out}
     tx_count,
     // Import
-    import_title, import_sub, field_account, field_format, field_file, choose_file, preview, import_button,
+    import_title, import_sub, field_account, field_format, field_file, choose_file, drop_hint, preview, import_button,
     working, need_account, need_file,
     /// {inserted} {duplicates}
     imported_toast,
@@ -170,7 +188,7 @@ strings! {
     not_amount,
     /// {summary}
     rule_saved,
-    builtin_disabled, rule_deleted,
+    builtin_disabled, rule_deleted, edit_rule, enable, rule_enabled,
     /// {n}
     matches,
     /// {n}
@@ -197,6 +215,9 @@ strings! {
     add_account,
     /// {name}
     account_created,
+    account_saved, account_in_use,
+    /// {name}
+    account_deleted,
     database, db_backend, db_location, db_installation, db_version, db_postgres_hint, log_hint, log_open,
     // Categories
     nav_categories,
@@ -298,7 +319,7 @@ strings! {
     bank_not_shared,
     bank_finish_title,
     bank_finish_text,
-    bank_finish_url,
+    bank_finish_url, bank_open_again, copy_link, link_copied, bank_error_ended,
     bank_finish_field,
     bank_finish,
     bank_connected,

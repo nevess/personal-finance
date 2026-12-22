@@ -6,6 +6,7 @@ use pf_api::{ArchiveCategory, Category, CategoryUpdate, DeleteCategory, NewCateg
 use uuid::Uuid;
 
 use crate::i18n::{Strings, fill};
+use crate::picker::CategoryPicker;
 use crate::{AppCtx, tauri};
 
 const KINDS: [&str; 4] = ["expense", "income", "transfer", "ignore"];
@@ -31,24 +32,41 @@ fn subtree(id: Uuid, all: &[Category]) -> HashSet<Uuid> {
     found
 }
 
+/// The tree split by what its top-level categories are for, expenses first.
+/// Each top-level category keeps its sub-categories right after it.
+fn by_kind(categories: Vec<Category>) -> Vec<(String, Vec<Category>)> {
+    let mut groups: Vec<(String, Vec<Category>)> = KINDS.iter().map(|k| (k.to_string(), Vec::new())).collect();
+    let mut current = 0;
+    for category in categories {
+        if category.depth == 0 {
+            current = KINDS.iter().position(|k| *k == category.kind).unwrap_or(0);
+        }
+        groups[current].1.push(category);
+    }
+    groups.retain(|(_, categories)| !categories.is_empty());
+    groups
+}
+
 fn snapshot(ctx: &AppCtx) -> Vec<Category> {
     ctx.categories.get_untracked().and_then(Result::ok).unwrap_or_default()
 }
 
-/// A select of categories (indented), with a first "none" option.
-fn category_options(options: Vec<Category>, none_label: &'static str, value: RwSignal<Option<Uuid>>) -> impl IntoView {
+/// A picker over `options` only, whose first line is `none_label`.
+fn category_options(
+    options: Vec<Category>,
+    label: &'static str,
+    none_label: &'static str,
+    value: RwSignal<Option<Uuid>>,
+) -> impl IntoView {
+    let allowed: Vec<Uuid> = options.into_iter().map(|c| c.id).collect();
     view! {
-        <select on:change=move |ev| value.set(Uuid::parse_str(&event_target_value(&ev)).ok())>
-            <option value="" selected=move || value.get().is_none()>{none_label}</option>
-            {options
-                .into_iter()
-                .map(|c| {
-                    let id = c.id;
-                    let label = format!("{}{}", "\u{a0}\u{a0}\u{a0}\u{a0}".repeat(c.depth), c.name);
-                    view! { <option value=id.to_string() selected=move || value.get() == Some(id)>{label}</option> }
-                })
-                .collect_view()}
-        </select>
+        <CategoryPicker
+            label=label
+            value=value
+            on_change=Callback::new(move |v| value.set(v))
+            placeholder=none_label
+            allowed=Signal::stored(allowed)
+        />
     }
 }
 
@@ -71,10 +89,12 @@ pub fn CategoriesPage() -> impl IntoView {
     let show_archived = RwSignal::new(false);
 
     let tree = move || {
-        ctx.categories()
-            .into_iter()
-            .filter(|c| show_archived.get() || !c.archived)
-            .map(|c| {
+        let shown: Vec<Category> =
+            ctx.categories().into_iter().filter(|c| show_archived.get() || !c.archived).collect();
+        let mut lines = Vec::new();
+        for (kind, categories) in by_kind(shown) {
+            lines.push(view! { <li class="cat-group">{t.kind_label(&kind)}</li> }.into_any());
+            lines.extend(categories.into_iter().map(|c| {
                 let id = c.id;
                 view! {
                     <li
@@ -82,16 +102,28 @@ pub fn CategoriesPage() -> impl IntoView {
                         class:selected=move || panel.get() == Panel::Edit(id)
                         class:archived=c.archived
                         style=format!("padding-left:{}px", 10 + c.depth * 20)
+                        tabindex="0"
+                        role="button"
+                        aria-pressed=move || (panel.get() == Panel::Edit(id)).to_string()
                         on:click=move |_| panel.set(Panel::Edit(id))
+                        on:keydown=move |ev| {
+                            if matches!(ev.key().as_str(), "Enter" | " ") {
+                                ev.prevent_default();
+                                panel.set(Panel::Edit(id));
+                            }
+                        }
                     >
                         <span class="cat-name">{c.name.clone()}</span>
-                        {(c.depth == 0).then(|| view! { <span class="tag">{t.kind_label(&c.kind)}</span> })}
                         {c.archived.then(|| view! { <span class="tag">{t.tag_archived}</span> })}
-                        <span class="cat-count">{(c.transactions > 0).then(|| c.transactions.to_string())}</span>
+                        <span class="cat-count" title=t.nav_transactions>
+                            {(c.transactions > 0).then(|| c.transactions.to_string())}
+                        </span>
                     </li>
                 }
-            })
-            .collect_view()
+                .into_any()
+            }));
+        }
+        lines
     };
 
     view! {
@@ -187,7 +219,7 @@ fn NewCategoryForm(on_created: Callback<Uuid>, on_cancel: Callback<()>) -> impl 
             </label>
             <label>
                 {t.field_parent}
-                {category_options(parents, t.top_level, parent)}
+                {category_options(parents, t.field_parent, t.top_level, parent)}
             </label>
             <label>
                 {t.field_kind}
@@ -331,7 +363,7 @@ fn CategoryEditor(category: Category, on_deleted: Callback<()>) -> impl IntoView
             </label>
             <label>
                 {t.field_parent}
-                {category_options(parents, t.top_level, parent)}
+                {category_options(parents, t.field_parent, t.top_level, parent)}
             </label>
             <label>
                 {t.field_kind}
@@ -368,7 +400,7 @@ fn CategoryEditor(category: Category, on_deleted: Callback<()>) -> impl IntoView
                     <div class="delete-row">
                         <label class="inline">
                             {t.move_to}
-                            {category_options(targets.clone(), t.leave_uncategorised, move_to)}
+                            {category_options(targets.clone(), t.move_to, t.leave_uncategorised, move_to)}
                         </label>
                         <button
                             class="danger"

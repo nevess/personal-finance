@@ -63,6 +63,10 @@ pub fn run() {
             commands::preview_rule,
             commands::add_rule,
             commands::delete_rule,
+            commands::update_rule,
+            commands::set_rule_enabled,
+            commands::update_account,
+            commands::delete_account,
             commands::spending_report,
             commands::budget_report,
             commands::set_budget,
@@ -78,6 +82,7 @@ pub fn run() {
             commands::imported_data,
             commands::clear_imported_data,
             commands::open_log_folder,
+            commands::open_link,
             commands::ui_crashed,
         ])
         .run(tauri::generate_context!())

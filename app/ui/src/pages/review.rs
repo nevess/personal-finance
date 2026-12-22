@@ -2,9 +2,9 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use pf_api::TxQuery;
 
-use crate::components::TxTable;
+use crate::components::{Sort, TxTable};
 use crate::i18n::fill;
-use crate::{AppCtx, tauri};
+use crate::{AppCtx, Page, tauri};
 
 /// The review queue: everything without a category.
 #[component]
@@ -15,7 +15,13 @@ pub fn ReviewPage() -> impl IntoView {
         ctx.data_version.track();
         tauri::list_transactions(TxQuery { uncategorised: true, limit: 500, ..Default::default() })
     });
+    // Whether there is anything at all, to tell "all done" from "not started".
+    let any = LocalResource::new(move || {
+        ctx.data_version.track();
+        tauri::list_transactions(TxQuery { limit: 1, ..Default::default() })
+    });
     let busy = RwSignal::new(false);
+    let sort = RwSignal::<Sort>::new(None);
     let recategorise = move |_| {
         busy.set(true);
         spawn_local(async move {
@@ -43,6 +49,21 @@ pub fn ReviewPage() -> impl IntoView {
         {move || match rows.get() {
             None => view! { <p class="muted">{t.loading}</p> }.into_any(),
             Some(Err(e)) => view! { <p class="error-text">{e}</p> }.into_any(),
+            Some(Ok(list)) if list.is_empty() && any.get().and_then(Result::ok).is_some_and(|l| l.is_empty()) => {
+                view! {
+                    <div class="empty">
+                        <h2>{t.first_run_title}</h2>
+                        <p>{t.first_run_text}</p>
+                        <div class="buttons">
+                            <button class="primary" on:click=move |_| ctx.page.set(Page::Import)>
+                                {t.first_run_import}
+                            </button>
+                            <button on:click=move |_| ctx.page.set(Page::Bank)>{t.bank_connect_title}</button>
+                        </div>
+                    </div>
+                }
+                    .into_any()
+            }
             Some(Ok(list)) if list.is_empty() => {
                 view! {
                     <div class="empty">
@@ -55,8 +76,10 @@ pub fn ReviewPage() -> impl IntoView {
             Some(Ok(list)) => {
                 let out: i64 = list.iter().filter(|x| x.amount_minor < 0).map(|x| -x.amount_minor).sum();
                 view! {
-                    <p class="count">{fill(t.review_count, &[("n", &list.len()), ("out", &t.money(out))])}</p>
-                    <TxTable rows=list />
+                    <section class="card">
+                        <p class="count">{fill(t.review_count, &[("n", &list.len()), ("out", &t.money(out))])}</p>
+                        <TxTable rows=list sort=sort />
+                    </section>
                 }
                     .into_any()
             }

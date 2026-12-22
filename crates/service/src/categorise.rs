@@ -274,6 +274,13 @@ pub async fn add_rule(store: &Store, rule: NewRule) -> Result<RuleRecord> {
     Ok(store.create_rule(rule).await?)
 }
 
+/// Validates and stores the new version of one of the user's rules. Call
+/// [`categorise_all`] afterwards to apply it.
+pub async fn update_rule(store: &Store, id: Uuid, rule: NewRule) -> Result<RuleRecord> {
+    validate_rule(&new_rule_spec(&rule))?;
+    Ok(store.update_rule(id, rule).await?)
+}
+
 /// A transaction a rule would match.
 #[derive(Debug, Clone)]
 pub struct RuleMatch {

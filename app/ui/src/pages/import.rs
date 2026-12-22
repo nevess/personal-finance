@@ -27,6 +27,12 @@ pub fn ImportPage() -> impl IntoView {
         }
     });
 
+    // A file dropped anywhere on the window, while this page is open.
+    let _drop = StoredValue::new_local(tauri::on_file_drop(move |dropped| {
+        path.set(dropped);
+        result.set(None);
+    }));
+
     let pick = move |_| {
         spawn_local(async move {
             match tauri::pick_import_file().await {
@@ -120,6 +126,7 @@ pub fn ImportPage() -> impl IntoView {
                     />
                     <button on:click=pick>{t.choose_file}</button>
                 </div>
+                <span class="hint">{t.drop_hint}</span>
             </label>
             <div class="wide buttons">
                 <button prop:disabled=move || !ready() on:click=move |_| run(true, false)>
@@ -159,11 +166,11 @@ fn result_view(t: &'static Strings, result: ImportResult, force: impl Fn() + Cop
                     <table class="data">
                         <thead>
                             <tr>
-                                <th>{t.col_date}</th>
-                                <th>{t.col_type}</th>
-                                <th class="num">{t.col_amount}</th>
-                                <th class="num">{t.col_balance}</th>
-                                <th>{t.col_description}</th>
+                                <th scope="col">{t.col_date}</th>
+                                <th scope="col">{t.col_type}</th>
+                                <th scope="col" class="num">{t.col_amount}</th>
+                                <th scope="col" class="num">{t.col_balance}</th>
+                                <th scope="col">{t.col_description}</th>
                             </tr>
                         </thead>
                         <tbody>

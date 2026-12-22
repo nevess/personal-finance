@@ -1,6 +1,6 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use pf_api::{ImportedData, NewAccount};
+use pf_api::{Account, AccountUpdate, NewAccount};
 
 use crate::i18n::fill;
 use crate::{AppCtx, tauri};
@@ -9,7 +9,6 @@ use crate::{AppCtx, tauri};
 pub fn AccountsPage() -> impl IntoView {
     let ctx = expect_context::<AppCtx>();
     let t = ctx.t();
-    let info = LocalResource::new(tauri::app_info);
     let name = RwSignal::new(String::new());
     let institution = RwSignal::new(String::new());
     let account_type = RwSignal::new("current".to_string());
@@ -51,27 +50,15 @@ pub fn AccountsPage() -> impl IntoView {
                         <table class="data">
                             <thead>
                                 <tr>
-                                    <th>{t.col_name}</th>
-                                    <th>{t.col_institution}</th>
-                                    <th>{t.col_type}</th>
-                                    <th>{t.col_currency}</th>
+                                    <th scope="col">{t.col_name}</th>
+                                    <th scope="col">{t.col_institution}</th>
+                                    <th scope="col">{t.col_type}</th>
+                                    <th scope="col">{t.col_currency}</th>
+                                    <th scope="col" class="num">{t.nav_transactions}</th>
+                                    <th scope="col"></th>
                                 </tr>
                             </thead>
-                            <tbody>
-                                {list
-                                    .into_iter()
-                                    .map(|a| {
-                                        view! {
-                                            <tr>
-                                                <td>{a.name}</td>
-                                                <td>{a.institution}</td>
-                                                <td>{t.account_type_label(&a.account_type)}</td>
-                                                <td>{a.currency}</td>
-                                            </tr>
-                                        }
-                                    })
-                                    .collect_view()}
-                            </tbody>
+                            <tbody>{list.into_iter().map(|a| view! { <AccountRow account=a /> }).collect_view()}</tbody>
                         </table>
                     }
                         .into_any()
@@ -128,132 +115,153 @@ pub fn AccountsPage() -> impl IntoView {
                 </button>
             </div>
         </section>
-        <section class="card muted-card">
-            <h2>{t.database}</h2>
-            {move || {
-                info.get()
-                    .and_then(Result::ok)
-                    .map(|i| {
-                        view! {
-                            <dl class="facts">
-                                <dt>{t.db_backend}</dt>
-                                <dd>{i.backend}</dd>
-                                <dt>{t.db_location}</dt>
-                                <dd><code>{i.database}</code></dd>
-                                <dt>{t.db_installation}</dt>
-                                <dd><code>{i.instance_id}</code></dd>
-                                <dt>{t.db_version}</dt>
-                                <dd>{i.version}</dd>
-                            </dl>
-                        }
-                    })
-            }}
-            <p class="muted">{t.db_postgres_hint}</p>
-            <p class="muted">{t.log_hint}</p>
-            <div class="buttons">
-                <button on:click=move |_| {
-                    spawn_local(async move {
-                        if let Err(e) = tauri::open_log_folder().await {
-                            ctx.error(e);
-                        }
-                    });
-                }>{t.log_open}</button>
-            </div>
-        </section>
-        <ClearCard database=Signal::derive(move || info.get().and_then(Result::ok).map(|i| i.database).unwrap_or_default()) />
     }
 }
 
-/// Deletes the imported transactions, after a warning and a typed word.
+const TYPES: [&str; 3] = ["current", "savings", "card"];
+
+/// One account: shown, or being changed in place. Deleting takes two clicks.
 #[component]
-fn ClearCard(database: Signal<String>) -> impl IntoView {
+fn AccountRow(account: Account) -> impl IntoView {
     let ctx = expect_context::<AppCtx>();
     let t = ctx.t();
-    // What would be deleted, while the warning is open.
-    let warning = RwSignal::new(None::<ImportedData>);
-    let typed = RwSignal::new(String::new());
+    let id = account.id;
+    let editing = RwSignal::new(false);
+    let name = RwSignal::new(account.name.clone());
+    let institution = RwSignal::new(account.institution.clone());
+    let account_type = RwSignal::new(account.account_type.clone());
+    let confirm_delete = RwSignal::new(false);
     let busy = RwSignal::new(false);
+    let in_use = account.transactions > 0;
+    let shown = StoredValue::new(account.clone());
 
-    let open = move |_| {
-        spawn_local(async move {
-            match tauri::imported_data().await {
-                Ok(d) if d.transactions == 0 && d.imports == 0 => ctx.notify(t.clear_empty),
-                Ok(d) => {
-                    typed.set(String::new());
-                    warning.set(Some(d));
-                }
-                Err(e) => ctx.error(e),
-            }
+    let cancel = move || {
+        shown.with_value(|a| {
+            name.set(a.name.clone());
+            institution.set(a.institution.clone());
+            account_type.set(a.account_type.clone());
         });
+        editing.set(false);
     };
-    let clear = move |_| {
+    let save = move || {
+        let update = AccountUpdate {
+            id,
+            name: name.get_untracked(),
+            institution: institution.get_untracked(),
+            account_type: account_type.get_untracked(),
+        };
         busy.set(true);
         spawn_local(async move {
-            match tauri::clear_imported_data().await {
-                Ok(n) => {
-                    ctx.notify(fill(t.clear_done, &[("n", &n)]));
-                    warning.set(None);
+            match tauri::update_account(update).await {
+                Ok(_) => {
+                    ctx.notify(t.account_saved);
+                    editing.try_set(false);
                     ctx.changed();
                 }
                 Err(e) => ctx.error(e),
             }
-            busy.set(false);
+            busy.try_set(false);
         });
     };
-    // A sync finishing halfway would put transactions back.
-    let blocked = move || busy.get() || ctx.syncing.get() || typed.get().trim() != t.clear_word;
+    let delete = move |_| {
+        if !confirm_delete.get_untracked() {
+            confirm_delete.set(true);
+            return;
+        }
+        busy.set(true);
+        spawn_local(async move {
+            match tauri::delete_account(id).await {
+                Ok(()) => {
+                    ctx.notify(fill(t.account_deleted, &[("name", &shown.with_value(|a| a.name.clone()))]));
+                    ctx.changed();
+                }
+                Err(e) => {
+                    confirm_delete.try_set(false);
+                    ctx.error(e);
+                }
+            }
+            busy.try_set(false);
+        });
+    };
+    let keys = move |ev: leptos::ev::KeyboardEvent| match ev.key().as_str() {
+        "Enter" => save(),
+        "Escape" => cancel(),
+        _ => {}
+    };
+    let incomplete = move || name.get().trim().is_empty() || institution.get().trim().is_empty();
 
     view! {
-        <section class="card">
-            <h2>{t.clear_title}</h2>
-            <p class="muted">{t.clear_intro}</p>
-            {move || match warning.get() {
-                None => {
+        <tr>
+            <Show
+                when=move || editing.get()
+                fallback=move || {
+                    let a = shown.get_value();
                     view! {
-                        <div class="buttons">
-                            <button class="danger" on:click=open>
-                                {t.clear_open}
-                            </button>
-                        </div>
+                        <td>{a.name}</td>
+                        <td>{a.institution}</td>
+                        <td>{t.account_type_label(&a.account_type)}</td>
                     }
-                        .into_any()
                 }
-                Some(d) => {
-                    view! {
-                        <div class="banner error" role="alert">
-                            <strong>{t.clear_warning}</strong>
-                            <ul>
-                                <li>{fill(t.clear_transactions, &[("n", &d.transactions)])}</li>
-                                <li>{fill(t.clear_manual, &[("n", &d.manual)])}</li>
-                                <li>{fill(t.clear_imports, &[("n", &d.imports)])}</li>
-                            </ul>
-                        </div>
-                        <p>{t.clear_kept}</p>
-                        {(d.linked_accounts > 0)
-                            .then(|| view! { <p>{fill(t.clear_linked, &[("n", &d.linked_accounts)])}</p> })}
-                        <p>{t.clear_backup} " " <code class="wrap">{move || database.get()}</code></p>
-                        <div class="form-grid">
-                            <label class="wide">
-                                {fill(t.clear_type, &[("word", &t.clear_word)])}
-                                <input
-                                    type="text"
-                                    prop:value=move || typed.get()
-                                    on:input=move |ev| typed.set(event_target_value(&ev))
-                                />
-                            </label>
-                        </div>
-                        <div class="buttons">
-                            <button class="danger armed" prop:disabled=blocked on:click=clear>
-                                {move || if busy.get() { t.working } else { t.clear_confirm }}
+            >
+                <td>
+                    <input
+                        type="text"
+                        aria-label=t.col_name
+                        prop:value=move || name.get()
+                        on:input=move |ev| name.set(event_target_value(&ev))
+                        on:keydown=keys
+                    />
+                </td>
+                <td>
+                    <input
+                        type="text"
+                        aria-label=t.col_institution
+                        prop:value=move || institution.get()
+                        on:input=move |ev| institution.set(event_target_value(&ev))
+                        on:keydown=keys
+                    />
+                </td>
+                <td>
+                    <select aria-label=t.col_type on:change=move |ev| account_type.set(event_target_value(&ev))>
+                        {TYPES
+                            .into_iter()
+                            .map(|code| {
+                                view! {
+                                    <option value=code selected=move || account_type.get() == code>
+                                        {t.account_type_label(code)}
+                                    </option>
+                                }
+                            })
+                            .collect_view()}
+                    </select>
+                </td>
+            </Show>
+            <td>{account.currency.clone()}</td>
+            <td class="num">{account.transactions}</td>
+            <td class="actions">
+                <Show
+                    when=move || editing.get()
+                    fallback=move || {
+                        view! {
+                            <button class="ghost small" on:click=move |_| editing.set(true)>{t.edit}</button>
+                            <button
+                                class="ghost small"
+                                class:danger=move || confirm_delete.get()
+                                title=if in_use { t.account_in_use } else { "" }
+                                prop:disabled=move || in_use || busy.get()
+                                on:click=delete
+                            >
+                                {move || if confirm_delete.get() { t.confirm_delete } else { t.delete }}
                             </button>
-                            <button prop:disabled=move || busy.get() on:click=move |_| warning.set(None)>
-                                {t.cancel}
-                            </button>
-                        </div>
+                        }
                     }
-                        .into_any()
-                }
-            }}
-        </section>
+                >
+                    <button class="primary small" prop:disabled=move || busy.get() || incomplete() on:click=move |_| save()>
+                        {t.save}
+                    </button>
+                    <button class="ghost small" on:click=move |_| cancel()>{t.cancel}</button>
+                </Show>
+            </td>
+        </tr>
     }
 }

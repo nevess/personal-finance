@@ -1,12 +1,18 @@
+use std::time::Duration;
+
 use chrono::NaiveDate;
 use leptos::prelude::*;
 use pf_api::TxQuery;
 use uuid::Uuid;
 
 use crate::AppCtx;
-use crate::components::{AccountSelect, CategorySelect, TxTable};
+use crate::components::{AccountSelect, Sort, TxTable};
 use crate::i18n::fill;
+use crate::picker::CategoryPicker;
 use crate::tauri;
+
+/// How many transactions are fetched at first, and with each "show more".
+const PAGE: u64 = 200;
 
 /// All transactions, with filters; categories are editable in place.
 #[component]
@@ -14,12 +20,29 @@ pub fn TransactionsPage() -> impl IntoView {
     let ctx = expect_context::<AppCtx>();
     let t = ctx.t();
     let search = RwSignal::new(String::new());
+    // What is in the search box; `search` follows once typing pauses.
+    let typed = RwSignal::new(String::new());
+    let type_search = move |text: String| {
+        typed.set(text.clone());
+        set_timeout(
+            move || {
+                if typed.try_get_untracked().as_ref() == Some(&text) {
+                    search.set(text);
+                }
+            },
+            Duration::from_millis(250),
+        );
+    };
+    // A link from another page chooses the filters to start with, once.
+    let preset = ctx.tx_preset.get_untracked().unwrap_or_default();
+    ctx.tx_preset.set(None);
     let account = RwSignal::new(None::<Uuid>);
-    let category = RwSignal::new(None::<Uuid>);
-    let uncategorised = RwSignal::new(false);
-    let from = RwSignal::new(String::new());
-    let to = RwSignal::new(String::new());
-    let limit = RwSignal::new(200u64);
+    let category = RwSignal::new(preset.category_id);
+    let uncategorised = RwSignal::new(preset.uncategorised);
+    let from = RwSignal::new(preset.from);
+    let to = RwSignal::new(preset.to);
+    let limit = RwSignal::new(PAGE);
+    let sort = RwSignal::<Sort>::new(None);
 
     let date = |s: String| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok();
     let rows = LocalResource::new(move || {
@@ -37,12 +60,14 @@ pub fn TransactionsPage() -> impl IntoView {
     });
 
     let clear = move |_| {
+        typed.set(String::new());
         search.set(String::new());
         account.set(None);
         category.set(None);
         uncategorised.set(false);
         from.set(String::new());
         to.set(String::new());
+        limit.set(PAGE);
     };
 
     view! {
@@ -56,12 +81,14 @@ pub fn TransactionsPage() -> impl IntoView {
             <input
                 type="search"
                 placeholder=t.search_placeholder
-                prop:value=move || search.get()
-                on:change=move |ev| search.set(event_target_value(&ev))
+                aria-label=t.search_placeholder
+                prop:value=move || typed.get()
+                on:input=move |ev| type_search(event_target_value(&ev))
             />
             <AccountSelect value=account on_change=Callback::new(move |v| account.set(v)) placeholder=t.all_accounts />
             <div class="filter-category">
-                <CategorySelect
+                <CategoryPicker
+                    label=t.col_category
                     value=category
                     on_change=Callback::new(move |v| {
                         category.set(v);
@@ -86,26 +113,16 @@ pub fn TransactionsPage() -> impl IntoView {
                     {t.uncategorised_only}
                 </label>
             </div>
-            <label class="inline">
-                {t.from}
-                <input type="date" prop:value=move || from.get() on:change=move |ev| from.set(event_target_value(&ev)) />
-            </label>
-            <label class="inline">
-                {t.to}
-                <input type="date" prop:value=move || to.get() on:change=move |ev| to.set(event_target_value(&ev)) />
-            </label>
-            <select on:change=move |ev| limit.set(event_target_value(&ev).parse().unwrap_or(200))>
-                {[100u64, 200, 500, 2000]
-                    .into_iter()
-                    .map(|n| {
-                        view! {
-                            <option value=n.to_string() selected=move || limit.get() == n>
-                                {fill(t.show_n, &[("n", &n)])}
-                            </option>
-                        }
-                    })
-                    .collect_view()}
-            </select>
+            <div class="filter-dates">
+                <label class="inline">
+                    {t.from}
+                    <input type="date" prop:value=move || from.get() on:change=move |ev| from.set(event_target_value(&ev)) />
+                </label>
+                <label class="inline">
+                    {t.to}
+                    <input type="date" prop:value=move || to.get() on:change=move |ev| to.set(event_target_value(&ev)) />
+                </label>
+            </div>
             <button class="ghost" on:click=clear>
                 {t.clear}
             </button>
@@ -117,11 +134,25 @@ pub fn TransactionsPage() -> impl IntoView {
             Some(Ok(list)) => {
                 let out: i64 = list.iter().filter(|x| x.amount_minor < 0).map(|x| -x.amount_minor).sum();
                 let inc: i64 = list.iter().filter(|x| x.amount_minor > 0).map(|x| x.amount_minor).sum();
+                // A full page: there may be more.
+                let more = list.len() as u64 >= limit.get_untracked();
                 view! {
-                    <p class="count">
-                        {fill(t.tx_count, &[("n", &list.len()), ("in", &t.money(inc)), ("out", &t.money(out))])}
-                    </p>
-                    <TxTable rows=list />
+                    <section class="card">
+                        <p class="count">
+                            {fill(t.tx_count, &[("n", &list.len()), ("in", &t.money(inc)), ("out", &t.money(out))])}
+                        </p>
+                        <TxTable rows=list sort=sort />
+                        {more
+                            .then(|| {
+                                view! {
+                                    <div class="buttons more">
+                                        <button on:click=move |_| limit.update(|l| *l += PAGE)>
+                                            {fill(t.show_more, &[("n", &PAGE)])}
+                                        </button>
+                                    </div>
+                                }
+                            })}
+                    </section>
                 }
                     .into_any()
             }

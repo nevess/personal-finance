@@ -121,7 +121,7 @@ fn ConnectionCard(
                             <div class="card notice">
                                 <p>{t.bank_disconnect_text}</p>
                                 <div class="buttons">
-                                    <button class="primary" prop:disabled=move || busy.get() on:click=disconnect>
+                                    <button class="danger armed" prop:disabled=move || busy.get() on:click=disconnect>
                                         {t.bank_disconnect}
                                     </button>
                                     <button on:click=move |_| confirming.set(false)>{t.cancel}</button>
@@ -137,9 +137,9 @@ fn ConnectionCard(
                     <table class="data">
                         <thead>
                             <tr>
-                                <th>{t.bank_col_account}</th>
-                                <th>{t.bank_col_link}</th>
-                                <th>{t.bank_col_last}</th>
+                                <th scope="col">{t.bank_col_account}</th>
+                                <th scope="col">{t.bank_col_link}</th>
+                                <th scope="col">{t.bank_col_last}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -196,7 +196,16 @@ fn AccountRow(account: BankAccount) -> impl IntoView {
             </td>
             <td>
                 {last}
-                {account.last_error.map(|e| view! { <div class="error-text">{e}</div> })}
+                {account
+                    .last_error
+                    .map(|e| {
+                        // What to do about it; the bank's own words stay in the tooltip.
+                        let ended = ["EXPIRED_SESSION", "REVOKED_SESSION", "CLOSED_SESSION", "SESSION_DOES_NOT_EXIST"]
+                            .iter()
+                            .any(|code| e.contains(code));
+                        let text = if ended { t.bank_error_ended.to_owned() } else { e.clone() };
+                        view! { <div class="error-text" title=e>{text}</div> }
+                    })}
             </td>
         </tr>
     }
@@ -231,7 +240,35 @@ fn FinishCard(url: String, consent: RwSignal<Option<String>>) -> impl IntoView {
         <section class="card notice">
             <h2>{t.bank_finish_title}</h2>
             <p>{t.bank_finish_text}</p>
-            <p class="muted">{t.bank_finish_url} <br /> <code class="wrap">{url}</code></p>
+            <p class="muted">{t.bank_finish_url} <br /> <code class="wrap">{url.clone()}</code></p>
+            <div class="buttons link-buttons">
+                <button
+                    class="small"
+                    on:click={
+                        let url = url.clone();
+                        move |_| {
+                            let url = url.clone();
+                            spawn_local(async move {
+                                if let Err(e) = tauri::open_link(url).await {
+                                    ctx.error(e);
+                                }
+                            });
+                        }
+                    }
+                >
+                    {t.bank_open_again}
+                </button>
+                <button
+                    class="small"
+                    on:click=move |_| {
+                        if tauri::copy_text(&url) {
+                            ctx.notify(t.link_copied);
+                        }
+                    }
+                >
+                    {t.copy_link}
+                </button>
+            </div>
             <div class="form-grid">
                 <label class="wide">
                     {t.bank_finish_field}
@@ -355,8 +392,14 @@ fn SettingsCard() -> impl IntoView {
     let incomplete =
         move || field(|f| &f.application_id).trim().is_empty() || field(|f| &f.private_key_file).trim().is_empty();
     view! {
-        <section class="card muted-card">
-            <h2>{t.bank_setup_title}</h2>
+        // Needed once: out of the way after that.
+        <details
+            class="card muted-card setup"
+            open=move || !ctx.bank.get().and_then(Result::ok).is_some_and(|s| s.configured)
+        >
+            <summary>
+                <h2>{t.bank_setup_title}</h2>
+            </summary>
             <p>{t.bank_setup_intro}</p>
             <ol class="steps">
                 <li>{t.bank_setup_1} " " <code>"https://enablebanking.com/cp/applications"</code></li>
@@ -397,6 +440,6 @@ fn SettingsCard() -> impl IntoView {
                     {t.save}
                 </button>
             </div>
-        </section>
+        </details>
     }
 }

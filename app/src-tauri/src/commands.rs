@@ -144,6 +144,29 @@ pub async fn delete_rule(state: State<'_, AppState>, id: Uuid) -> CmdResult<dto:
 }
 
 #[tauri::command]
+pub async fn update_rule(state: State<'_, AppState>, request: dto::RuleUpdate) -> CmdResult<dto::CategoriseSummary> {
+    api::update_rule(store(&state)?, request).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn set_rule_enabled(
+    state: State<'_, AppState>,
+    request: dto::EnableRule,
+) -> CmdResult<dto::CategoriseSummary> {
+    api::set_rule_enabled(store(&state)?, request).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn update_account(state: State<'_, AppState>, request: dto::AccountUpdate) -> CmdResult<dto::Account> {
+    api::update_account(store(&state)?, request).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn delete_account(state: State<'_, AppState>, id: Uuid) -> CmdResult<()> {
+    api::delete_account(store(&state)?, id).await.map_err(err)
+}
+
+#[tauri::command]
 pub async fn budget_report(state: State<'_, AppState>, query: dto::BudgetQuery) -> CmdResult<dto::BudgetReport> {
     let today = chrono::Local::now().date_naive();
     api::budget_report(store(&state)?, query, today).await.map_err(err)
@@ -244,6 +267,16 @@ pub async fn clear_imported_data(state: State<'_, AppState>) -> CmdResult<u64> {
 pub async fn open_log_folder(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
     let dir = &paths(&state)?.log_dir;
     app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| err(e.into()))
+}
+
+/// Opens a web page in the browser again: the bank's consent page, when the
+/// first attempt went unnoticed. Web addresses only.
+#[tauri::command]
+pub fn open_link(app: tauri::AppHandle, url: String) -> CmdResult<()> {
+    if !url.starts_with("https://") {
+        return Err("only https addresses can be opened".into());
+    }
+    app.opener().open_url(&url, None::<&str>).map_err(|e| e.to_string())
 }
 
 /// The UI stopped working; `place` is the source file and line.

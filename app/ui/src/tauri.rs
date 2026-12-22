@@ -1,6 +1,9 @@
 //! Calls into the Tauri backend (`window.__TAURI__.core.invoke`, enabled by
 //! `withGlobalTauri`) and the typed wrappers for each command.
 
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
 use pf_api::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -111,6 +114,18 @@ pub async fn add_rule(draft: RuleDraft) -> Result<CategoriseSummary, String> {
 pub async fn delete_rule(id: Uuid) -> Result<CategoriseSummary, String> {
     call("delete_rule", Some(("id", &id))).await
 }
+pub async fn update_rule(request: RuleUpdate) -> Result<CategoriseSummary, String> {
+    call("update_rule", Some(("request", &request))).await
+}
+pub async fn set_rule_enabled(request: EnableRule) -> Result<CategoriseSummary, String> {
+    call("set_rule_enabled", Some(("request", &request))).await
+}
+pub async fn update_account(request: AccountUpdate) -> Result<Account, String> {
+    call("update_account", Some(("request", &request))).await
+}
+pub async fn delete_account(id: Uuid) -> Result<(), String> {
+    call("delete_account", Some(("id", &id))).await
+}
 pub async fn budget_report(query: BudgetQuery) -> Result<BudgetReport, String> {
     call("budget_report", Some(("query", &query))).await
 }
@@ -147,6 +162,65 @@ pub async fn sync_banks(force: bool) -> Result<BankSyncResult, String> {
 pub async fn imported_data() -> Result<ImportedData, String> {
     call0("imported_data").await
 }
+pub async fn open_link(url: String) -> Result<(), String> {
+    call("open_link", Some(("url", &url))).await
+}
+
+/// Keeps a file-drop listener alive; dropping it stops listening.
+pub struct FileDrop {
+    _on_drop: Closure<dyn Fn(JsValue)>,
+    /// Tauri's "stop listening", once it has answered; `stopped` if that came too late.
+    unlisten: Rc<RefCell<Option<js_sys::Function>>>,
+    stopped: Rc<Cell<bool>>,
+}
+
+impl Drop for FileDrop {
+    fn drop(&mut self) {
+        self.stopped.set(true);
+        if let Some(unlisten) = self.unlisten.borrow_mut().take() {
+            let _ = unlisten.call0(&JsValue::NULL);
+        }
+    }
+}
+
+/// Calls `on_drop` with the path of a file dropped on the window. Tauri
+/// reports the path; a web page alone never learns it. `None` outside Tauri.
+pub fn on_file_drop(on_drop: impl Fn(String) + 'static) -> Option<FileDrop> {
+    let get = |target: &JsValue, key: &str| js_sys::Reflect::get(target, &key.into()).ok();
+    let event = get(&get(&web_sys::window()?.into(), "__TAURI__")?, "event")?;
+    let listen = get(&event, "listen")?.dyn_into::<js_sys::Function>().ok()?;
+    let handler = Closure::<dyn Fn(JsValue)>::new(move |event: JsValue| {
+        let paths = get(&event, "payload").and_then(|payload| get(&payload, "paths"));
+        if let Some(path) = paths.and_then(|paths| js_sys::Array::from(&paths).get(0).as_string()) {
+            on_drop(path);
+        }
+    });
+    let promise = listen.call2(&event, &"tauri://drag-drop".into(), handler.as_ref()).ok()?;
+    let (unlisten, stopped) = (Rc::new(RefCell::new(None)), Rc::new(Cell::new(false)));
+    wasm_bindgen_futures::spawn_local({
+        let (unlisten, stopped) = (unlisten.clone(), stopped.clone());
+        async move {
+            let Ok(answer) = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::from(promise)).await else { return };
+            let Ok(stop) = answer.dyn_into::<js_sys::Function>() else { return };
+            if stopped.get() {
+                let _ = stop.call0(&JsValue::NULL);
+            } else {
+                *unlisten.borrow_mut() = Some(stop);
+            }
+        }
+    });
+    Some(FileDrop { _on_drop: handler, unlisten, stopped })
+}
+
+/// Puts text on the clipboard; `false` where the webview won't allow it.
+pub fn copy_text(text: &str) -> bool {
+    let Some(window) = web_sys::window() else { return false };
+    let clipboard = js_sys::Reflect::get(&window.navigator(), &"clipboard".into()).unwrap_or(JsValue::UNDEFINED);
+    let write =
+        js_sys::Reflect::get(&clipboard, &"writeText".into()).ok().and_then(|f| f.dyn_into::<js_sys::Function>().ok());
+    write.is_some_and(|write| write.call1(&clipboard, &text.into()).is_ok())
+}
+
 pub async fn open_log_folder() -> Result<(), String> {
     call0("open_log_folder").await
 }

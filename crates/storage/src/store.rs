@@ -185,7 +185,7 @@ impl Store {
         self.schema_status().await
     }
 
-    async fn get_or_create_institution(&self, name: &str) -> Result<institution::Model> {
+    pub(crate) async fn get_or_create_institution(&self, name: &str) -> Result<institution::Model> {
         let find = || institution::Entity::find().filter(institution::Column::Name.eq(name)).one(&self.db);
         if let Some(existing) = find().await? {
             return Ok(existing);

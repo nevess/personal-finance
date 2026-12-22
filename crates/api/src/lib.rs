@@ -29,6 +29,17 @@ pub struct Account {
     pub institution: String,
     pub account_type: String,
     pub currency: String,
+    /// How many transactions it holds.
+    pub transactions: u64,
+}
+
+/// The new name, institution and type of an account (its currency stays).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountUpdate {
+    pub id: Uuid,
+    pub name: String,
+    pub institution: String,
+    pub account_type: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -229,6 +240,20 @@ pub struct RuleDraft {
     pub account_id: Option<Uuid>,
     pub category_id: Uuid,
     pub priority: i32,
+}
+
+/// The new version of one of the user's rules.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleUpdate {
+    pub id: Uuid,
+    pub draft: RuleDraft,
+}
+
+/// Switches a rule on or off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnableRule {
+    pub id: Uuid,
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

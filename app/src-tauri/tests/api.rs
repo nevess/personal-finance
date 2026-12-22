@@ -253,3 +253,105 @@ async fn bank_sync_before_and_after_setup() {
     assert_eq!((&status.settings.application_id, status.problems()), (&settings.application_id, 0));
     assert_eq!(api::sync_banks(&store, &config(), true).await.unwrap().accounts, 0);
 }
+
+#[tokio::test]
+async fn editing_rules_and_accounts() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open_store(&sqlite_url(&dir.path().join("pf.db"))).await.unwrap();
+    let new_account = |name: &str| dto::NewAccount {
+        name: name.into(),
+        institution: "Banco".into(),
+        account_type: "current".into(),
+        currency: "EUR".into(),
+    };
+    let account = api::create_account(&store, new_account("Conta")).await.unwrap();
+    let spare = api::create_account(&store, new_account("Outra")).await.unwrap();
+    let txs = vec![
+        tx(2, -6_245, "COMPRA MB CARTAO **** 111* PINGO DOCE        1000-001 LISB"),
+        tx(3, -1_250, "COMPRA MB CARTAO **** 111* QUINTA DO ZE      3000-001 COIM"),
+    ];
+    let fps = fingerprints(account.id, &txs);
+    store
+        .record_import(NewImport {
+            account_id: account.id,
+            source: ImportSource::File,
+            file_name: None,
+            file_hash: None,
+            instance_id: Uuid::now_v7(),
+            currency: "EUR".into(),
+            rows: txs.into_iter().zip(fps).collect(),
+        })
+        .await
+        .unwrap();
+    api::categorise_all(&store).await.unwrap();
+
+    // Accounts: rename, change institution and type; names stay unique.
+    let update = |id, name: &str| dto::AccountUpdate {
+        id,
+        name: name.into(),
+        institution: "Outro Banco".into(),
+        account_type: "savings".into(),
+    };
+    let renamed = api::update_account(&store, update(spare.id, " Poupança ")).await.unwrap();
+    assert_eq!(
+        (renamed.name.as_str(), renamed.institution.as_str(), renamed.account_type.as_str(), renamed.currency.as_str()),
+        ("Poupança", "Outro Banco", "savings", "EUR")
+    );
+    assert!(api::update_account(&store, update(spare.id, "conta")).await.is_err(), "the name is taken");
+    assert!(api::update_account(&store, update(spare.id, "  ")).await.is_err());
+    api::update_account(&store, update(spare.id, "poupança")).await.expect("its own name, in another case");
+
+    // The list says how many transactions each holds; one in use can't be deleted.
+    let listed = api::list_accounts(&store).await.unwrap();
+    let count = |id| listed.iter().find(|a| a.id == id).unwrap().transactions;
+    assert_eq!((count(account.id), count(spare.id)), (2, 0));
+    let refused = api::delete_account(&store, account.id).await.unwrap_err().to_string();
+    assert!(refused.contains("2 transactions") && refused.contains("1 imports"), "{refused}");
+    api::delete_account(&store, spare.id).await.unwrap();
+    assert_eq!(api::list_accounts(&store).await.unwrap().len(), 1);
+    assert!(api::delete_account(&store, spare.id).await.is_err(), "already gone");
+
+    // Rules: changing one of the user's re-categorises with the new version.
+    let categories = api::list_categories(&store).await.unwrap();
+    let category = |path: &str| categories.iter().find(|c| c.path == path).unwrap().id;
+    let draft = |pattern: &str, category_id| dto::RuleDraft {
+        field: "description".into(),
+        op: "contains".into(),
+        pattern: pattern.into(),
+        direction: "debit".into(),
+        amount_min: None,
+        amount_max: None,
+        account_id: None,
+        category_id,
+        priority: 100,
+    };
+    let quinta = || async {
+        let query = dto::TxQuery { search: Some("quinta".into()), limit: 10, ..Default::default() };
+        api::list_transactions(&store, query).await.unwrap().remove(0).category
+    };
+    api::add_rule(&store, draft("quinta do ze", category("Alimentação > Restauração"))).await.unwrap();
+    assert_eq!(quinta().await.as_deref(), Some("Alimentação > Restauração"));
+    let rules = api::list_rules(&store).await.unwrap();
+    let mine = rules.iter().find(|r| !r.builtin).unwrap();
+
+    let changed = dto::RuleUpdate { id: mine.id, draft: draft("quinta do ze", category("Alimentação")) };
+    api::update_rule(&store, changed).await.unwrap();
+    assert_eq!(quinta().await.as_deref(), Some("Alimentação"));
+    let no_match = dto::RuleUpdate { id: mine.id, draft: draft("nothing like it", category("Alimentação")) };
+    assert_eq!(api::update_rule(&store, no_match).await.unwrap().uncategorised, 1);
+    let after: Vec<dto::Rule> = api::list_rules(&store).await.unwrap().into_iter().filter(|r| !r.builtin).collect();
+    assert_eq!((after.len(), after[0].id, after[0].pattern.as_str()), (1, mine.id, "nothing like it"));
+    let empty = dto::RuleUpdate { id: mine.id, draft: draft("  ", category("Alimentação")) };
+    assert!(api::update_rule(&store, empty).await.is_err());
+
+    // A built-in rule can't be changed, only switched off and back on.
+    let builtin = rules.iter().find(|r| r.builtin).unwrap();
+    let attempt = dto::RuleUpdate { id: builtin.id, draft: draft("x", category("Alimentação")) };
+    assert!(api::update_rule(&store, attempt).await.is_err());
+    let enabled =
+        || async { api::list_rules(&store).await.unwrap().into_iter().find(|r| r.id == builtin.id).unwrap().enabled };
+    api::set_rule_enabled(&store, dto::EnableRule { id: builtin.id, enabled: false }).await.unwrap();
+    assert!(!enabled().await);
+    api::set_rule_enabled(&store, dto::EnableRule { id: builtin.id, enabled: true }).await.unwrap();
+    assert!(enabled().await);
+}

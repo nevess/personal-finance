@@ -51,7 +51,13 @@ fn top_rounded(x: f64, y: f64, w: f64, h: f64, r: f64) -> String {
 }
 
 #[component]
-pub fn StackedBars(months: Vec<String>, series: Vec<Series>) -> impl IntoView {
+pub fn StackedBars(
+    months: Vec<String>,
+    series: Vec<Series>,
+    /// Called with (month, series) when a segment is clicked.
+    #[prop(optional)]
+    on_pick: Option<Callback<(usize, usize)>>,
+) -> impl IntoView {
     let t = expect_context::<AppCtx>().t();
     let n = months.len().max(1);
     let totals: Vec<i64> =
@@ -78,6 +84,7 @@ pub fn StackedBars(months: Vec<String>, series: Vec<Series>) -> impl IntoView {
         .collect_view();
 
     let mut segments = Vec::new();
+    let mut focus = Vec::new();
     let mut labels = Vec::new();
     let mut tooltips = Vec::new();
     for m in 0..n {
@@ -85,6 +92,54 @@ pub fn StackedBars(months: Vec<String>, series: Vec<Series>) -> impl IntoView {
         let mut base = 0.0;
         let visible: Vec<usize> =
             (0..series.len()).filter(|&s| series[s].values.get(m).copied().unwrap_or(0) > 0).collect();
+        if !visible.is_empty() {
+            // One keyboard stop per month: the arrows walk up and down its
+            // segments (showing each one's tooltip), Enter opens the one shown.
+            let stops = visible.clone();
+            let parts: Vec<String> =
+                visible.iter().map(|&s| format!("{} {}", series[s].name, t.money(series[s].values[m]))).collect();
+            let summary = format!("{}: {}. {}", t.month_label(&months[m]), t.money(totals[m]), parts.join(", "));
+            let top = y_of(totals[m] as f64);
+            focus.push(view! {
+                <rect
+                    class="month-focus"
+                    tabindex="0"
+                    role="button"
+                    aria-label=summary
+                    x=x - 4.0
+                    y=top - 4.0
+                    width=bar_w + 8.0
+                    height=y_of(0.0) - top + 8.0
+                    rx="6"
+                    on:focus={
+                        let first = stops[0];
+                        move |_| hovered.set(Some((m, first)))
+                    }
+                    on:blur=move |_| hovered.set(None)
+                    on:keydown=move |ev| {
+                        let shown = hovered.get_untracked().filter(|(month, _)| *month == m).map(|(_, s)| s);
+                        let at = shown.and_then(|s| stops.iter().position(|v| *v == s)).unwrap_or(0);
+                        match ev.key().as_str() {
+                            "ArrowUp" => {
+                                ev.prevent_default();
+                                hovered.set(Some((m, stops[(at + 1).min(stops.len() - 1)])));
+                            }
+                            "ArrowDown" => {
+                                ev.prevent_default();
+                                hovered.set(Some((m, stops[at.saturating_sub(1)])));
+                            }
+                            "Enter" | " " => {
+                                ev.prevent_default();
+                                if let Some(pick) = on_pick {
+                                    pick.run((m, stops[at]));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                />
+            });
+        }
         for (k, &s) in visible.iter().enumerate() {
             let v = series[s].values[m] as f64;
             let (top, bottom) = (y_of(base + v), y_of(base));
@@ -107,7 +162,13 @@ pub fn StackedBars(months: Vec<String>, series: Vec<Series>) -> impl IntoView {
                     style=format!("fill:{color}")
                     class="segment"
                     class:dim=move || hovered.get().is_some_and(|(hm, hs)| hm != m || hs != s)
+                    class:clickable=on_pick.is_some()
                     on:mouseenter=move |_| hovered.set(Some((m, s)))
+                    on:click=move |_| {
+                        if let Some(pick) = on_pick {
+                            pick.run((m, s));
+                        }
+                    }
                 />
             });
             let pct = if totals[m] > 0 { series[s].values[m] as f64 / totals[m] as f64 * 100.0 } else { 0.0 };
@@ -157,8 +218,9 @@ pub fn StackedBars(months: Vec<String>, series: Vec<Series>) -> impl IntoView {
         <div class="chart">
             <div class="legend">{legend}</div>
             <div class="chart-plot" on:mouseleave=move |_| hovered.set(None)>
-                <svg viewBox=format!("0 0 {W} {H}") role="img" aria-label=t.chart_label>
+                <svg viewBox=format!("0 0 {W} {H}") role="group" aria-label=t.chart_label>
                     {grid}
+                    {focus}
                     {segments}
                     {labels}
                 </svg>

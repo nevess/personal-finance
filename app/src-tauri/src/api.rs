@@ -16,7 +16,9 @@ use pf_service::config::{AppConfig, BankSyncConfig, ConfigPaths};
 use pf_service::import::{ImportReport, ImportRequest, import_file as service_import, load_format};
 use pf_service::report::spending_report as service_report;
 use pf_service::{bank, budgets, categories};
-use pf_storage::{CategoryUpdate, NewAccount, NewCategory, NewRule, Store, TxFilter, short_id};
+use pf_storage::{
+    AccountRecord, AccountUpdate, CategoryUpdate, NewAccount, NewCategory, NewRule, Store, TxFilter, short_id,
+};
 use uuid::Uuid;
 
 /// Upper bound on rows sent to the UI in one list.
@@ -34,19 +36,45 @@ fn summary(s: CategoriseSummary) -> dto::CategoriseSummary {
     }
 }
 
+fn account_dto(a: AccountRecord, transactions: u64) -> dto::Account {
+    dto::Account {
+        id: a.id,
+        name: a.name,
+        institution: a.institution,
+        account_type: a.account_type.to_string(),
+        currency: a.currency,
+        transactions,
+    }
+}
+
 pub async fn list_accounts(store: &Store) -> Result<Vec<dto::Account>> {
+    let counts = store.account_transaction_counts().await?;
     Ok(store
         .list_accounts()
         .await?
         .into_iter()
-        .map(|a| dto::Account {
-            id: a.id,
-            name: a.name,
-            institution: a.institution,
-            account_type: a.account_type.to_string(),
-            currency: a.currency,
+        .map(|a| {
+            let transactions = counts.get(&a.id).copied().unwrap_or(0);
+            account_dto(a, transactions)
         })
         .collect())
+}
+
+/// Renames an account or changes its institution or type.
+pub async fn update_account(store: &Store, u: dto::AccountUpdate) -> Result<dto::Account> {
+    let update = AccountUpdate {
+        name: u.name,
+        institution: u.institution,
+        account_type: u.account_type.parse::<AccountType>()?,
+    };
+    let a = store.update_account(u.id, update).await?;
+    let transactions = store.account_transaction_counts().await?.get(&a.id).copied().unwrap_or(0);
+    Ok(account_dto(a, transactions))
+}
+
+/// Deletes an account that nothing uses; otherwise says what still does.
+pub async fn delete_account(store: &Store, id: Uuid) -> Result<()> {
+    Ok(store.delete_account(id).await?)
 }
 
 pub async fn create_account(store: &Store, new: dto::NewAccount) -> Result<dto::Account> {
@@ -59,13 +87,7 @@ pub async fn create_account(store: &Store, new: dto::NewAccount) -> Result<dto::
             iban_masked: None,
         })
         .await?;
-    Ok(dto::Account {
-        id: a.id,
-        name: a.name,
-        institution: a.institution,
-        account_type: a.account_type.to_string(),
-        currency: a.currency,
-    })
+    Ok(account_dto(a, 0))
 }
 
 pub fn list_formats() -> Vec<dto::ImportFormat> {
@@ -306,6 +328,19 @@ pub async fn preview_rule(store: &Store, draft: dto::RuleDraft) -> Result<dto::R
 
 pub async fn add_rule(store: &Store, draft: dto::RuleDraft) -> Result<dto::CategoriseSummary> {
     categorise::add_rule(store, new_rule(draft)?).await?;
+    categorise_all(store).await
+}
+
+/// Replaces one of the user's rules, then re-categorises.
+pub async fn update_rule(store: &Store, u: dto::RuleUpdate) -> Result<dto::CategoriseSummary> {
+    categorise::update_rule(store, u.id, new_rule(u.draft)?).await?;
+    categorise_all(store).await
+}
+
+/// Switches a rule on or off, then re-categorises.
+pub async fn set_rule_enabled(store: &Store, req: dto::EnableRule) -> Result<dto::CategoriseSummary> {
+    let rule = store.find_rule(&req.id.to_string()).await?;
+    store.set_rule_enabled(rule.id, req.enabled).await?;
     categorise_all(store).await
 }
 
