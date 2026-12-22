@@ -296,7 +296,7 @@ pub fn rules() -> Vec<DefaultRule> {
         1000,
         &["WORTEN", "FNAC", "MEDIA MARKT", "RADIO POPULAR", "PCDIGA", "GLOBAL DATA"],
     );
-    add("Compras > Outras compras", Debit, Word, 1000, &["AMAZON", "ALIEXPRESS", "TEMU", "SHEIN"]);
+    add("Compras > Outras compras", Debit, Word, 1000, &["AMAZON", "AMZN", "ALIEXPRESS", "TEMU", "SHEIN"]);
     add(
         "Cuidados pessoais",
         Debit,
@@ -332,6 +332,8 @@ pub fn rules() -> Vec<DefaultRule> {
         &["AUTORIDADE TRIBUTARIA", "PORTAL DAS FINANCAS", "IUC", "IMI", "SEGURANCA SOCIAL", "SEG SOCIAL"],
     );
     add("Comissões bancárias", Debit, Word, 1000, &["COMISSAO", "COMIS", "MANUTENCAO CONTA", "MANUTENCAO DE CONTA"]);
+    // "COM S/ TRF IMEDIATA...": the commission on a transfer.
+    add("Comissões bancárias", Debit, StartsWith, 1000, &["COM S/"]);
     add("Levantamentos", Debit, StartsWith, 1000, &["LEVANTAMENTO", "LEV "]);
     add("Rendimentos > Salário", Credit, Word, 1000, &["SALARIO", "ORDENADO", "VENCIMENTO"]);
     add("Rendimentos > Reembolsos", Credit, Word, 1000, &["REEMBOLSO", "DEVOLUCAO", "ESTORNO"]);
@@ -366,6 +368,16 @@ pub fn rules() -> Vec<DefaultRule> {
     add("Cuidados pessoais", Debit, Word, 1000, &["PERFUMES & COMPANHIA", "KIKO", "NOTINO"]);
     // Visa Direct card top-ups (e.g. Revolut): money moving to another account of mine.
     add("Transferências", Direction::Any, StartsWith, 900, &["TRANSACAO VISA ORDEM CLIENTE"]);
+    // The other side of it: the account that was topped up says so in its
+    // operation code. The money came from an account or card of mine.
+    rules.push(DefaultRule {
+        category: "Transferências",
+        field: MatchField::OperationType,
+        op: MatchOp::Equals,
+        pattern: "TOPUP",
+        direction: Credit,
+        priority: 900,
+    });
 
     // Novo Banco's own code for ATM withdrawals.
     rules.push(DefaultRule {

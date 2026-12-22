@@ -22,7 +22,10 @@ pub struct TransferCandidate {
 
 /// Words that mark a description as a transfer (on normalised text).
 pub fn looks_like_transfer(description_norm: &str) -> bool {
-    ["TRF", "TRANSF", "SEPA", "MBWAY", "MB WAY"].iter().any(|k| description_norm.contains(k))
+    // The last two are a card topping up an account elsewhere, seen from each side.
+    ["TRF", "TRANSF", "SEPA", "MBWAY", "MB WAY", "TOP-UP", "TRANSACAO VISA ORDEM CLIENTE"]
+        .iter()
+        .any(|k| description_norm.contains(k))
 }
 
 /// Pairs debits with credits of the same amount and currency in a different

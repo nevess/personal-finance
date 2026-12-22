@@ -7,7 +7,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use pf_categoriser::engine::validate_rule;
 use pf_categoriser::transfers::looks_like_transfer;
 use pf_categoriser::{
-    Decision, Engine, Example, Facts, RuleSpec, Suggester, TransferCandidate, extract_merchant, normalise_description,
+    Decision, Engine, Example, Facts, RuleSpec, Suggester, TransferCandidate, merchant_of, normalise_description,
     pair_transfers,
 };
 use pf_domain::defaults::transfer_group_id;
@@ -71,7 +71,7 @@ struct Normalised {
 fn normalise(row: &CategorisationRow) -> Normalised {
     Normalised {
         description: normalise_description(&row.description_raw),
-        merchant: extract_merchant(&row.description_raw),
+        merchant: merchant_of(&row.description_raw, row.operation_type.as_deref()),
     }
 }
 
@@ -329,7 +329,7 @@ pub async fn suggest_categories(store: &Store) -> Result<HashMap<Uuid, Suggested
         .filter_map(|r| {
             let suggestion = suggester.suggest(&r.description_raw, r.amount_minor < 0)?;
             let example = learn_from[suggestion.example].0;
-            let like = extract_merchant(&example.description_raw)
+            let like = merchant_of(&example.description_raw, example.operation_type.as_deref())
                 .unwrap_or_else(|| normalise_description(&example.description_raw));
             Some((r.id, Suggested { category_id: suggestion.category_id, like }))
         })

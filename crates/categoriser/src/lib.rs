@@ -14,6 +14,6 @@ pub mod suggest;
 pub mod transfers;
 
 pub use engine::{Decision, Engine, Facts, RuleError, RuleSpec};
-pub use normalise::{extract_merchant, fold, normalise_description};
+pub use normalise::{extract_merchant, fold, merchant_of, normalise_description};
 pub use suggest::{Example, Suggester, Suggestion};
 pub use transfers::{TransferCandidate, pair_transfers};
