@@ -151,10 +151,11 @@
       Object.assign(a, { name: request.name.trim(), institution: request.institution.trim(), account_type: request.account_type });
       return { ...a, transactions: 0 };
     },
-    delete_account: ({ id }) => {
-      const n = txs.filter((t) => t.account_id === id).length;
-      const a = accounts.find((x) => x.id === id);
-      if (n) throw `'${a.name}' is still in use (${n} transactions); only an unused account can be deleted`;
+    delete_account: ({ request }) => {
+      const a = accounts.find((x) => x.id === request.id);
+      const n = txs.filter((t) => t.account_id === a.id).length;
+      if (n && !request.with_transactions) throw `'${a.name}' is still in use (${n} transactions); only an unused account can be deleted`;
+      txs = txs.filter((t) => t.account_id !== a.id);
       accounts.splice(accounts.indexOf(a), 1);
       return null;
     },
@@ -175,10 +176,17 @@
     // ?mock=empty has no transactions; ?mock=many has 480, to try "show more".
     list_transactions: ({ query }) => ({ empty: [], many: Array.from({ length: 60 }).flatMap((_, k) => txs.map((t, i) => ({ ...t, id: uuid(100000 + k * 100 + i) }))) }[new URLSearchParams(location.search).get("mock")] || txs)
       .filter((t) => !query.uncategorised || !t.category_id)
-      .filter((t) => !query.search || t.description.toLowerCase().includes(query.search.toLowerCase()))
+      .filter((t) => !query.search || [t.description, t.merchant || ""].some((x) => x.toLowerCase().includes(query.search.toLowerCase())))
       .filter((t) => !query.account_id || t.account_id === query.account_id)
       .filter((t) => !query.category_id || (t.category || "").startsWith(cats.find((c) => c.id === query.category_id).path))
       .filter((t) => (!query.from || t.booking_date >= query.from) && (!query.to || t.booking_date <= query.to))
+      .sort((a, b) => {
+        if (!query.sort) return 0;
+        const of = { date: (t) => t.booking_date, account: (t) => t.account_name.toLowerCase(), amount: (t) => t.amount_minor,
+          description: (t) => (t.merchant || t.description).toLowerCase(), category: (t) => (t.category ? "0" + t.category.toLowerCase() : "1") }[query.sort.key];
+        const order = of(a) < of(b) ? -1 : of(a) > of(b) ? 1 : 0;
+        return query.sort.descending ? -order : order;
+      })
       .slice(0, query.limit || 2000),
     list_categories: () => cats,
     create_category: ({ category }) => {

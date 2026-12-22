@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::AppCtx;
 use crate::components::Loading;
-use crate::components::{AccountSelect, DateInput, Sort, TxTable};
+use crate::components::{AccountSelect, DateInput, Sort, TxTable, tx_sort};
 use crate::i18n::fill;
 use crate::picker::CategoryPicker;
 use crate::tauri;
@@ -56,6 +56,7 @@ pub fn TransactionsPage() -> impl IntoView {
             uncategorised: uncategorised.get(),
             search: Some(search.get()).filter(|s| !s.trim().is_empty()),
             limit: limit.get(),
+            sort: tx_sort(sort.get()),
         };
         tauri::list_transactions(query)
     });

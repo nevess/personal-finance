@@ -12,6 +12,7 @@
 //! messages from the backend are in English.
 
 mod en;
+mod errors;
 mod pt;
 
 use std::fmt::Display;
@@ -64,6 +65,14 @@ impl Lang {
             .and_then(|c| Lang::from_code(&c));
         let system = || window.as_ref().and_then(|w| w.navigator().language()).and_then(|c| Lang::from_code(&c));
         saved.or_else(system).unwrap_or(Lang::En)
+    }
+
+    /// A backend error message, in this language where it is a known one.
+    pub fn error(self, message: &str) -> String {
+        match self {
+            Lang::Pt => errors::portuguese(message),
+            Lang::En => message.to_owned(),
+        }
     }
 
     /// Remembers the choice and sets `<html lang>`.
@@ -167,7 +176,7 @@ strings! {
     import_title, import_sub, field_account, field_format, field_file, choose_file, drop_hint, preview, import_button, past_imports, no_imports, col_source,
     /// {inserted} {rows}
     import_counts,
-    date_placeholder, pick_date,
+    date_placeholder, pick_date, month, year,
     working, need_account, need_file,
     /// {inserted} {duplicates}
     imported_toast,
@@ -218,7 +227,9 @@ strings! {
     add_account,
     /// {name}
     account_created,
-    account_saved, account_in_use,
+    account_saved, account_delete_confirm,
+    /// {n} {name}
+    account_delete_warning,
     /// {name}
     account_deleted,
     database, db_backend, db_location, db_installation, db_version, db_postgres_hint, log_hint, log_open,

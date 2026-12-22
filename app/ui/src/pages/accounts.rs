@@ -1,6 +1,6 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use pf_api::{Account, AccountUpdate, NewAccount};
+use pf_api::{Account, AccountUpdate, DeleteAccount, NewAccount};
 
 use crate::components::Loading;
 use crate::i18n::fill;
@@ -164,14 +164,18 @@ fn AccountRow(account: Account) -> impl IntoView {
             busy.try_set(false);
         });
     };
+    // An account with transactions goes with them, after its name is typed.
+    let typed = RwSignal::new(String::new());
+    let transactions = account.transactions;
     let delete = move |_| {
         if !confirm_delete.get_untracked() {
+            typed.set(String::new());
             confirm_delete.set(true);
             return;
         }
         busy.set(true);
         spawn_local(async move {
-            match tauri::delete_account(id).await {
+            match tauri::delete_account(DeleteAccount { id, with_transactions: in_use }).await {
                 Ok(()) => {
                     ctx.notify(fill(t.account_deleted, &[("name", &shown.with_value(|a| a.name.clone()))]));
                     ctx.changed();
@@ -247,12 +251,11 @@ fn AccountRow(account: Account) -> impl IntoView {
                             <button class="ghost small" on:click=move |_| editing.set(true)>{t.edit}</button>
                             <button
                                 class="ghost small"
-                                class:danger=move || confirm_delete.get()
-                                title=if in_use { t.account_in_use } else { "" }
-                                prop:disabled=move || in_use || busy.get()
+                                class:danger=move || confirm_delete.get() && !in_use
+                                prop:disabled=move || busy.get() || (in_use && confirm_delete.get())
                                 on:click=delete
                             >
-                                {move || if confirm_delete.get() { t.confirm_delete } else { t.delete }}
+                                {move || if confirm_delete.get() && !in_use { t.confirm_delete } else { t.delete }}
                             </button>
                         }
                     }
@@ -264,5 +267,42 @@ fn AccountRow(account: Account) -> impl IntoView {
                 </Show>
             </td>
         </tr>
+        {move || {
+            (in_use && confirm_delete.get())
+                .then(|| {
+                    let name = shown.with_value(|a| a.name.clone());
+                    let matches = {
+                        let name = name.clone();
+                        move || typed.get().trim() == name
+                    };
+                    view! {
+                        <tr class="confirm-row">
+                            <td colspan="6">
+                                <div class="banner error" role="alert">
+                                    {fill(t.account_delete_warning, &[("n", &transactions), ("name", &name)])}
+                                </div>
+                                <div class="delete-row">
+                                    <input
+                                        type="text"
+                                        aria-label=t.col_name
+                                        prop:value=move || typed.get()
+                                        on:input=move |ev| typed.set(event_target_value(&ev))
+                                    />
+                                    <button
+                                        class="danger armed"
+                                        prop:disabled=move || busy.get() || !matches()
+                                        on:click=delete
+                                    >
+                                        {t.account_delete_confirm}
+                                    </button>
+                                    <button prop:disabled=move || busy.get() on:click=move |_| confirm_delete.set(false)>
+                                        {t.cancel}
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                })
+        }}
     }
 }

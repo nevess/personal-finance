@@ -6,7 +6,7 @@ use leptos::task::spawn_local;
 use pf_api::{BudgetLine, BudgetQuery, BudgetReport, SetBudget, parse_amount_input};
 use uuid::Uuid;
 
-use crate::components::Loading;
+use crate::components::{Loading, MonthInput};
 use crate::i18n::{Strings, fill};
 use crate::picker::CategoryPicker;
 use crate::{AppCtx, TxPreset, tauri};
@@ -142,7 +142,7 @@ pub fn BudgetsPage() -> impl IntoView {
                 <button class="ghost" title=t.prev_month aria-label=t.prev_month on:click=move |_| month.update(|m| *m = shift_month(m, -1))>
                     "‹"
                 </button>
-                <input type="month" prop:value=move || month.get() on:change=move |ev| month.set(event_target_value(&ev)) />
+                <MonthInput value=month label=t.month />
                 <button class="ghost" title=t.next_month aria-label=t.next_month on:click=move |_| month.update(|m| *m = shift_month(m, 1))>
                     "›"
                 </button>

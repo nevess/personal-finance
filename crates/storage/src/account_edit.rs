@@ -4,9 +4,10 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use pf_domain::{AccountType, ImportSource};
+use sea_orm::sea_query::{Expr, Query};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect,
+    QuerySelect, TransactionTrait,
 };
 use uuid::Uuid;
 
@@ -128,5 +129,41 @@ impl Store {
         }
         account::Entity::delete_by_id(id).exec(&self.db).await?;
         Ok(())
+    }
+
+    /// Deletes an account with everything imported into it, all or nothing:
+    /// its transactions and import history, and the rules that apply only
+    /// to it. A bank account that fed it stays connected, linked to nothing.
+    /// Returns the number of transactions deleted.
+    pub async fn delete_account_with_data(&self, id: Uuid) -> Result<u64> {
+        account::Entity::find_by_id(id)
+            .one(&self.db)
+            .await?
+            .ok_or_else(|| StoreError::Invalid("that account no longer exists".into()))?;
+        let db_tx = self.db.begin().await?;
+        // Rules made from one of its transactions stay, without that origin.
+        let its_transactions = Query::select()
+            .column(txn::Column::Id)
+            .from(txn::Entity)
+            .and_where(txn::Column::AccountId.eq(id))
+            .to_owned();
+        rule::Entity::update_many()
+            .col_expr(rule::Column::CreatedFromTxnId, Expr::value(None::<Uuid>))
+            .filter(rule::Column::CreatedFromTxnId.in_subquery(its_transactions))
+            .exec(&db_tx)
+            .await?;
+        let deleted =
+            txn::Entity::delete_many().filter(txn::Column::AccountId.eq(id)).exec(&db_tx).await?.rows_affected;
+        import_batch::Entity::delete_many().filter(import_batch::Column::AccountId.eq(id)).exec(&db_tx).await?;
+        rule::Entity::delete_many().filter(rule::Column::AccountId.eq(id)).exec(&db_tx).await?;
+        bank_account::Entity::update_many()
+            .col_expr(bank_account::Column::AccountId, Expr::value(None::<Uuid>))
+            .filter(bank_account::Column::AccountId.eq(id))
+            .exec(&db_tx)
+            .await?;
+        account::Entity::delete_by_id(id).exec(&db_tx).await?;
+        db_tx.commit().await?;
+        tracing::info!("account deleted with {deleted} transactions");
+        Ok(deleted)
     }
 }

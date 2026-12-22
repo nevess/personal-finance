@@ -5,7 +5,7 @@ use pf_api::{Report, ReportQuery};
 use uuid::Uuid;
 
 use crate::chart::{Series, StackedBars};
-use crate::components::Loading;
+use crate::components::{Loading, MonthInput};
 use crate::i18n::{Strings, fill};
 use crate::{AppCtx, TxPreset, tauri};
 
@@ -83,7 +83,7 @@ pub fn ReportPage() -> impl IntoView {
             <div class="filters tight">
                 <label class="inline">
                     {t.from}
-                    <input type="month" prop:value=move || from.get() on:change=move |ev| from.set(event_target_value(&ev)) />
+                    <MonthInput value=from label=t.from />
                 </label>
                 <select on:change=move |ev| {
                     let m = event_target_value(&ev).parse().unwrap_or(6);

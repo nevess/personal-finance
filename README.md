@@ -3,8 +3,8 @@
 A desktop app (Rust) that brings together my accounts at Novo Banco, Banco Best and Banco CTT
 and categorises my spending. The design is in [docs/design.md](docs/design.md).
 
-**Status: M3 in progress (desktop app).** A Tauri + Leptos desktop app (review queue,
-transactions, import, rules, spending chart) and a CLI, both on SQLite or PostgreSQL:
+**Status: M3 in progress (desktop app).** A Tauri + Leptos desktop app (see
+[what's in it](#whats-in-the-app)) and a CLI, both on SQLite or PostgreSQL:
 - accounts, and import with deduplication, using bundled formats for the Excel exports of
   **Novo Banco** and **Banco Best** (Banco CTT still to do)
 - automatic categorisation: a default Portuguese category tree and starter rules, your own
@@ -21,7 +21,7 @@ transactions, import, rules, spending chart) and a CLI, both on SQLite or Postgr
 | `crates/openbanking` | Client for the Enable Banking (PSD2) API, and the mapping of its transactions. |
 | `crates/categoriser` | Description normalisation, merchant extraction, the rule engine and transfer pairing. Pure, no IO. |
 | `crates/storage` | SeaORM entities, migrations, and the `Store` (SQLite + Postgres) |
-| `crates/service` | Use cases and config, shared by the CLI and the future Tauri app |
+| `crates/service` | Use cases and config, shared by the CLI and the desktop app |
 | `crates/cli` | The `pf` binary |
 | `crates/api` | Types shared by the desktop backend and the UI (builds for native and wasm32) |
 | `app/src-tauri` | The desktop app's backend (Tauri 2): one command per use case, over `pf-service` |
@@ -45,11 +45,34 @@ cd app\src-tauri; cargo tauri build --no-bundle   # → target\release\personal-
 ```
 
 It uses the same configuration and database as the CLI. The UI is in **English and
-Portuguese**: it follows the Windows language at first, and the choice in the sidebar is
+Portuguese**: it follows the Windows language at first, and the choice made in Settings is
 remembered. Texts live in `app/ui/src/i18n/` (one file per language); a missing translation
-doesn't compile. The CLI is English only. To work on the UI in a browser
-without the backend, run `trunk serve` in `app\ui` and open `http://localhost:1420/?mock`:
-a mock backend serves made-up data.
+doesn't compile. The backend's error messages are English; the ones the app can show are put
+into Portuguese in `app/ui/src/i18n/errors.rs`. The CLI is English only.
+
+To work on the UI in a browser without the backend, run `trunk serve` in `app\ui` and open
+`http://localhost:1420/?mock`: a mock backend serves made-up data. `?mock=empty` has no
+transactions (the first-run screens) and `?mock=many` has 480 (paging).
+
+### What's in the app
+
+| Page | What it is for |
+|---|---|
+| Overview | The month at a glance: spent, income, what is left, budget status, top categories, latest transactions. Opens first. |
+| Review | Transactions without a category. Choosing one saves it at once (with Undo) and moves to the next. |
+| Transactions | Everything, with search, filters, sorting and "show more". Categories are changed in place. |
+| Spending | Money out per top-level category and month: chart and table. A figure opens its transactions. |
+| Budgets | A monthly limit per category, with pace and status. |
+| Import | A bank export from a file (chosen, typed or dropped on the window), with preview, and the history of past imports. |
+| Bank sync | Connections to banks, which account each bank account feeds, and the one-time setup. |
+| Accounts | Add, rename and delete accounts. |
+| Categories | The category tree: create, rename, move, archive, delete. |
+| Rules | Your rules (add, change, delete) and the built-in ones (switch off and on). |
+| Settings | Language, where the data is, the log folder, and clearing the imported data. |
+
+Categories are chosen with a field you can type into: it narrows to what matches, ignoring
+case and accents. Deleting an account that has transactions deletes them with it, after its
+name is typed; clearing all imported data is on the Settings page.
 
 ## CLI
 
@@ -127,7 +150,7 @@ Syncing and importing files can be mixed: a transaction that came from one isn't
 
 ### Starting over
 
-"Clear imported data" on the Accounts page (or `pf db clear`) deletes every transaction and the
+"Clear imported data" on the Settings page (or `pf db clear`) deletes every transaction and the
 import history, after a warning and a typed confirmation. Accounts, categories, rules, remembered
 merchants, budgets and bank connections are kept. It can't be undone, so copy the database first.
 
@@ -135,7 +158,7 @@ merchants, budgets and bank connections are kept. It can't be undone, so copy th
 
 The app and the CLI write what they do (start, database upgrades, syncs, bank errors and retries,
 imports, errors, crashes) to `%LOCALAPPDATA%\personal-finance\logs`, one file per day, kept for 14
-days. "Open log folder" on the Accounts page opens it. It has account and file names, but never
+days. "Open log folder" on the Settings page opens it. It has account and file names, but never
 descriptions, amounts, IBANs, card numbers or keys.
 
 ## Tests

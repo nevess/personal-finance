@@ -171,6 +171,9 @@ input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px s
 @keyframes skeleton-shine { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .skeleton-line { animation: none; } }
 
+/* Month and year side by side, reading as one field. */
+.month-input { display: inline-flex; gap: 4px; }
+
 /* A typed date with a calendar button; the browser's own date field stays out of sight. */
 .date-input { position: relative; display: inline-flex; align-items: center; }
 .date-input input[type="text"] { width: 136px; padding-right: 32px; font-variant-numeric: tabular-nums; }
@@ -211,6 +214,9 @@ table.data tbody tr:hover { background: var(--surface-2); }
 table.data.compact td { padding: 4px 8px; }
 table.data tr.disabled td { opacity: 0.5; }
 table.data tr.disabled td.actions { opacity: 1; }
+table.data tr.confirm-row td { padding: 12px 8px; background: transparent; }
+table.data tr.confirm-row .banner { margin-bottom: 10px; }
+table.data tr.confirm-row input { width: 240px; }
 table.data tr.editing, table.data tbody tr.editing:hover { background: var(--accent-soft); }
 table.data td > input, table.data td > select { width: 100%; min-width: 0; }
 .num, table.data th.num { text-align: right; white-space: nowrap; }

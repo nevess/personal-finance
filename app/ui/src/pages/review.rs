@@ -3,7 +3,7 @@ use leptos::task::spawn_local;
 use pf_api::TxQuery;
 
 use crate::components::Loading;
-use crate::components::{Sort, TxTable};
+use crate::components::{Sort, TxTable, tx_sort};
 use crate::i18n::fill;
 use crate::{AppCtx, Page, tauri};
 
@@ -12,9 +12,15 @@ use crate::{AppCtx, Page, tauri};
 pub fn ReviewPage() -> impl IntoView {
     let ctx = expect_context::<AppCtx>();
     let t = ctx.t();
+    let sort = RwSignal::<Sort>::new(None);
     let rows = LocalResource::new(move || {
         ctx.data_version.track();
-        tauri::list_transactions(TxQuery { uncategorised: true, limit: 500, ..Default::default() })
+        tauri::list_transactions(TxQuery {
+            uncategorised: true,
+            limit: 500,
+            sort: tx_sort(sort.get()),
+            ..Default::default()
+        })
     });
     // Whether there is anything at all, to tell "all done" from "not started".
     let any = LocalResource::new(move || {
@@ -22,7 +28,6 @@ pub fn ReviewPage() -> impl IntoView {
         tauri::list_transactions(TxQuery { limit: 1, ..Default::default() })
     });
     let busy = RwSignal::new(false);
-    let sort = RwSignal::<Sort>::new(None);
     let recategorise = move |_| {
         busy.set(true);
         spawn_local(async move {

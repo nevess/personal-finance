@@ -162,8 +162,8 @@ pub async fn update_account(state: State<'_, AppState>, request: dto::AccountUpd
 }
 
 #[tauri::command]
-pub async fn delete_account(state: State<'_, AppState>, id: Uuid) -> CmdResult<()> {
-    api::delete_account(store(&state)?, id).await.map_err(err)
+pub async fn delete_account(state: State<'_, AppState>, request: dto::DeleteAccount) -> CmdResult<()> {
+    api::delete_account(store(&state)?, request).await.map_err(err)
 }
 
 #[tauri::command]

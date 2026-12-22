@@ -194,7 +194,7 @@ impl AppCtx {
     }
 
     pub fn error(&self, message: impl Into<String>) {
-        self.show(true, message.into(), None);
+        self.show(true, self.lang.get_untracked().error(&message.into()), None);
     }
 
     pub fn categories(&self) -> Vec<Category> {

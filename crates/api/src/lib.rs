@@ -43,6 +43,14 @@ pub struct AccountUpdate {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeleteAccount {
+    pub id: Uuid,
+    /// Also delete its transactions, imports and own rules. Without this,
+    /// an account that has any is refused.
+    pub with_transactions: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewAccount {
     pub name: String,
     pub institution: String,
@@ -103,9 +111,19 @@ pub struct TxQuery {
     /// This category and its sub-categories.
     pub category_id: Option<Uuid>,
     pub uncategorised: bool,
-    /// Case- and accent-insensitive text in the description.
+    /// Case- and accent-insensitive text in the description or the merchant.
     pub search: Option<String>,
     pub limit: u64,
+    /// The order, when not newest first. It is applied before `limit`.
+    #[serde(default)]
+    pub sort: Option<TxSort>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TxSort {
+    /// date, account, amount, description (the merchant, where known), category.
+    pub key: String,
+    pub descending: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

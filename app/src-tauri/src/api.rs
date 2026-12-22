@@ -17,7 +17,8 @@ use pf_service::import::{ImportReport, ImportRequest, import_file as service_imp
 use pf_service::report::spending_report as service_report;
 use pf_service::{bank, budgets, categories};
 use pf_storage::{
-    AccountRecord, AccountUpdate, CategoryUpdate, NewAccount, NewCategory, NewRule, Store, TxFilter, short_id,
+    AccountRecord, AccountUpdate, CategoryUpdate, NewAccount, NewCategory, NewRule, Store, TransactionRecord, TxFilter,
+    short_id,
 };
 use uuid::Uuid;
 
@@ -75,9 +76,17 @@ pub async fn update_account(store: &Store, u: dto::AccountUpdate) -> Result<dto:
     Ok(account_dto(a, transactions))
 }
 
-/// Deletes an account that nothing uses; otherwise says what still does.
-pub async fn delete_account(store: &Store, id: Uuid) -> Result<()> {
-    Ok(store.delete_account(id).await?)
+/// Deletes an account that nothing uses, or says what still does. With
+/// `with_transactions` it goes together with what was imported into it, and
+/// the rest is re-categorised (a transfer may have lost its other half).
+pub async fn delete_account(store: &Store, req: dto::DeleteAccount) -> Result<()> {
+    if req.with_transactions {
+        store.delete_account_with_data(req.id).await?;
+        categorise::categorise_all(store).await?;
+    } else {
+        store.delete_account(req.id).await?;
+    }
+    Ok(())
 }
 
 pub async fn create_account(store: &Store, new: dto::NewAccount) -> Result<dto::Account> {
@@ -204,6 +213,25 @@ pub async fn delete_category(store: &Store, req: dto::DeleteCategory) -> Result<
     Ok(summary(categories::delete_category(store, req.id, req.reassign_to).await?))
 }
 
+/// Orders newest-first rows by a column; rows that tie keep that order.
+fn sort_transactions(rows: &mut [TransactionRecord], sort: &dto::TxSort) -> Result<()> {
+    let shown = |t: &TransactionRecord| fold(t.merchant.as_deref().unwrap_or(&t.description));
+    // Uncategorised last when ascending.
+    let category = |t: &TransactionRecord| (t.category.is_none(), t.category.as_deref().map(fold));
+    match sort.key.as_str() {
+        "date" => rows.sort_by_key(|t| t.booking_date),
+        "account" => rows.sort_by_cached_key(|t| fold(&t.account_name)),
+        "amount" => rows.sort_by_key(|t| t.amount_minor),
+        "description" => rows.sort_by_cached_key(shown),
+        "category" => rows.sort_by_cached_key(category),
+        other => bail!("can't sort transactions by '{other}'"),
+    }
+    if sort.descending {
+        rows.reverse();
+    }
+    Ok(())
+}
+
 pub async fn list_transactions(store: &Store, q: dto::TxQuery) -> Result<Vec<dto::Transaction>> {
     let category_ids = match q.category_id {
         Some(root_id) => {
@@ -223,13 +251,22 @@ pub async fn list_transactions(store: &Store, q: dto::TxQuery) -> Result<Vec<dto
             to: q.to,
             category_ids,
             uncategorised: q.uncategorised,
-            // Text search filters after the query, so fetch everything then.
-            limit: if search.is_some() { None } else { Some(limit) },
+            // Text search and sorting happen after the query, over everything.
+            limit: if search.is_some() || q.sort.is_some() { None } else { Some(limit) },
         })
         .await?;
+    let matches = |t: &TransactionRecord| {
+        search.as_ref().is_none_or(|s| {
+            fold(&t.description).contains(s.as_str())
+                || t.merchant.as_deref().is_some_and(|m| fold(m).contains(s.as_str()))
+        })
+    };
+    let mut rows: Vec<TransactionRecord> = rows.into_iter().filter(matches).collect();
+    if let Some(sort) = &q.sort {
+        sort_transactions(&mut rows, sort)?;
+    }
     Ok(rows
         .into_iter()
-        .filter(|t| search.as_ref().is_none_or(|s| fold(&t.description).contains(s.as_str())))
         .take(limit as usize)
         .map(|t| dto::Transaction {
             id: t.id,

@@ -123,8 +123,8 @@ pub async fn set_rule_enabled(request: EnableRule) -> Result<CategoriseSummary, 
 pub async fn update_account(request: AccountUpdate) -> Result<Account, String> {
     call("update_account", Some(("request", &request))).await
 }
-pub async fn delete_account(id: Uuid) -> Result<(), String> {
-    call("delete_account", Some(("id", &id))).await
+pub async fn delete_account(request: DeleteAccount) -> Result<(), String> {
+    call("delete_account", Some(("request", &request))).await
 }
 pub async fn budget_report(query: BudgetQuery) -> Result<BudgetReport, String> {
     call("budget_report", Some(("query", &query))).await

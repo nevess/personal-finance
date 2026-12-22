@@ -6,7 +6,7 @@ use chrono::{Datelike, NaiveDate};
 use leptos::html::Input;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use pf_api::{SetCategory, Transaction};
+use pf_api::{SetCategory, Transaction, TxSort};
 use uuid::Uuid;
 use wasm_bindgen::JsCast;
 
@@ -103,6 +103,75 @@ pub fn DateInput(value: RwSignal<String>, #[prop(into)] label: String) -> impl I
                     value.set(event_target_value(&ev));
                 }
             />
+        </span>
+    }
+}
+
+/// The year and month of "YYYY-MM"; this month when it isn't one.
+fn year_month(value: &str) -> (i32, u32) {
+    let parsed = value.split_once('-').and_then(|(y, m)| Some((y.parse().ok()?, m.parse().ok()?)));
+    parsed.filter(|(_, m)| (1..=12).contains(m)).unwrap_or_else(|| {
+        let now = js_sys::Date::new_0();
+        (now.get_full_year() as i32, now.get_month() + 1)
+    })
+}
+
+/// A month ("YYYY-MM") chosen with the app's own month names, whatever
+/// language the system is in.
+#[component]
+pub fn MonthInput(value: RwSignal<String>, #[prop(into)] label: String) -> impl IntoView {
+    let t = expect_context::<AppCtx>().t();
+    let this_year = js_sys::Date::new_0().get_full_year() as i32;
+    let set = move |year: i32, month: u32| value.set(format!("{year:04}-{month:02}"));
+    let months = t
+        .format
+        .months_short
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let month = i as u32 + 1;
+            view! {
+                <option value=month.to_string() selected=move || year_month(&value.get()).1 == month>
+                    {name}
+                </option>
+            }
+        })
+        .collect_view();
+    // Ten years back, one ahead, and the chosen one if it is further away.
+    let years = move || {
+        let chosen = year_month(&value.get()).0;
+        let mut years: Vec<i32> = (this_year - 10..=this_year + 1).collect();
+        if !years.contains(&chosen) {
+            years.push(chosen);
+            years.sort();
+        }
+        years
+            .into_iter()
+            .map(|year| view! { <option value=year.to_string() selected=year == chosen>{year}</option> })
+            .collect_view()
+    };
+    view! {
+        <span class="month-input">
+            <select
+                aria-label=label
+                on:change=move |ev| {
+                    if let Ok(month) = event_target_value(&ev).parse() {
+                        set(year_month(&value.get_untracked()).0, month);
+                    }
+                }
+            >
+                {months}
+            </select>
+            <select
+                aria-label=t.year
+                on:change=move |ev| {
+                    if let Ok(year) = event_target_value(&ev).parse() {
+                        set(year, year_month(&value.get_untracked()).1);
+                    }
+                }
+            >
+                {years}
+            </select>
         </span>
     }
 }
@@ -300,44 +369,37 @@ fn next_sort(current: Sort, key: SortKey) -> Sort {
     }
 }
 
-fn sorted(mut rows: Vec<Transaction>, sort: Sort) -> Vec<Transaction> {
-    let Some((key, descending)) = sort else { return rows };
-    let text = |s: &str| s.to_lowercase();
-    // Stable, so rows that tie keep their newest-first order.
-    rows.sort_by(|a, b| {
-        let order = match key {
-            SortKey::Date => a.booking_date.cmp(&b.booking_date),
-            SortKey::Account => text(&a.account_name).cmp(&text(&b.account_name)),
-            SortKey::Amount => a.amount_minor.cmp(&b.amount_minor),
-            SortKey::Description => text(a.merchant.as_deref().unwrap_or(&a.description))
-                .cmp(&text(b.merchant.as_deref().unwrap_or(&b.description))),
-            // Uncategorised last when ascending.
-            SortKey::Category => (a.category.is_none(), a.category.as_deref().map(text))
-                .cmp(&(b.category.is_none(), b.category.as_deref().map(text))),
+/// The order as the backend takes it: it sorts everything, not just the
+/// rows on screen.
+pub fn tx_sort(sort: Sort) -> Option<TxSort> {
+    sort.map(|(key, descending)| {
+        let key = match key {
+            SortKey::Date => "date",
+            SortKey::Account => "account",
+            SortKey::Amount => "amount",
+            SortKey::Description => "description",
+            SortKey::Category => "category",
         };
-        if descending { order.reverse() } else { order }
-    });
-    rows
+        TxSort { key: key.to_owned(), descending }
+    })
 }
 
-/// The transactions, with headings that sort. `sort` belongs to the page, so
-/// the order survives the reload after each change.
+/// The transactions, in the order they came, with headings that set `sort`.
+/// The page puts it in its query, so the backend orders all of them.
 #[component]
 pub fn TxTable(rows: Vec<Transaction>, sort: RwSignal<Sort>) -> impl IntoView {
     let ctx = expect_context::<AppCtx>();
     let t = ctx.t();
-    let body = move || {
-        let rows = sorted(rows.clone(), sort.get());
-        let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
-        // The row that was to take the focus may have been categorised too.
-        if ctx.focus_txn.get_untracked().is_some_and(|id| !ids.contains(&id)) {
-            ctx.focus_txn.set(ids.first().copied());
-        }
-        rows.into_iter()
-            .enumerate()
-            .map(|(i, tx)| view! { <TxRow tx=tx next=ids.get(i + 1).copied() /> })
-            .collect_view()
-    };
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+    // The row that was to take the focus may have been categorised too.
+    if ctx.focus_txn.get_untracked().is_some_and(|id| !ids.contains(&id)) {
+        ctx.focus_txn.set(ids.first().copied());
+    }
+    let body = rows
+        .into_iter()
+        .enumerate()
+        .map(|(i, tx)| view! { <TxRow tx=tx next=ids.get(i + 1).copied() /> })
+        .collect_view();
     let heading = move |key: SortKey, label: &'static str, class: &'static str| {
         let direction = move || sort.get().filter(|(k, _)| *k == key).map(|(_, descending)| descending);
         view! {
@@ -383,23 +445,6 @@ pub fn TxTable(rows: Vec<Transaction>, sort: RwSignal<Sort>) -> impl IntoView {
 mod tests {
     use super::*;
 
-    fn tx(day: u32, amount: i64, merchant: Option<&str>, category: Option<&str>) -> Transaction {
-        Transaction {
-            id: Uuid::from_u128(day as u128),
-            account_id: Uuid::nil(),
-            account_name: "Conta".into(),
-            booking_date: NaiveDate::from_ymd_opt(2026, 12, day).unwrap(),
-            amount_minor: amount,
-            currency: "EUR".into(),
-            description: format!("COMPRA {day}"),
-            operation_type: None,
-            merchant: merchant.map(Into::into),
-            category_id: None,
-            category: category.map(Into::into),
-            source: "none".into(),
-        }
-    }
-
     #[test]
     fn dates_as_typed() {
         let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d);
@@ -415,22 +460,14 @@ mod tests {
 
     #[test]
     fn sorting_transactions() {
-        let rows = vec![
-            tx(20, -500, Some("pingo doce"), Some("Alimentação")),
-            tx(19, -9000, Some("EDP"), None),
-            tx(18, 100_000, None, Some("Rendimentos")),
-        ];
-        let days = |sort: Sort| sorted(rows.clone(), sort).iter().map(|t| t.id.as_u128()).collect::<Vec<_>>();
-        assert_eq!(days(None), [20, 19, 18], "as they came");
-        assert_eq!(days(Some((SortKey::Date, false))), [18, 19, 20]);
-        assert_eq!(days(Some((SortKey::Amount, false))), [19, 20, 18], "biggest expense first");
-        assert_eq!(days(Some((SortKey::Description, false))), [18, 19, 20], "COMPRA 18, EDP, pingo doce");
-        assert_eq!(days(Some((SortKey::Category, false))), [20, 18, 19], "uncategorised last");
-
         // A heading orders by its column, then flips; dates start newest first.
         let first = next_sort(None, SortKey::Amount);
         assert_eq!(first, Some((SortKey::Amount, false)));
         assert_eq!(next_sort(first, SortKey::Amount), Some((SortKey::Amount, true)));
         assert_eq!(next_sort(first, SortKey::Date), Some((SortKey::Date, true)));
+
+        // What the backend is asked for.
+        assert_eq!(tx_sort(None), None);
+        assert_eq!(tx_sort(first), Some(TxSort { key: "amount".into(), descending: false }));
     }
 }

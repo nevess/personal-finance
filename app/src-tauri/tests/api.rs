@@ -65,6 +65,18 @@ async fn commands_end_to_end() {
     let found = query(dto::TxQuery { search: Some("cafe".into()), ..Default::default() }).await.unwrap();
     assert_eq!(found.len(), 1, "accent-insensitive search");
 
+    // Sorting is over everything, before the limit: the biggest expense, not the newest.
+    let sorted = |key: &str, descending| {
+        let sort = Some(dto::TxSort { key: key.into(), descending });
+        api::list_transactions(&store, dto::TxQuery { limit: 1, sort, ..Default::default() })
+    };
+    assert_eq!(query(dto::TxQuery::default()).await.unwrap()[0].amount_minor, -2_000, "newest first");
+    assert_eq!(sorted("amount", false).await.unwrap()[0].amount_minor, -6_245);
+    assert_eq!(sorted("amount", true).await.unwrap()[0].amount_minor, -1_250);
+    assert_eq!(sorted("date", false).await.unwrap()[0].amount_minor, -6_245, "oldest");
+    assert_eq!(sorted("description", false).await.unwrap()[0].amount_minor, -2_000, "Café before Pingo Doce");
+    assert!(sorted("colour", false).await.is_err());
+
     let categories = api::list_categories(&store).await.unwrap();
     let food = categories.iter().find(|c| c.path == "Alimentação").unwrap();
     let in_food = query(dto::TxQuery { category_id: Some(food.id), ..Default::default() }).await.unwrap();
@@ -311,11 +323,12 @@ async fn editing_rules_and_accounts() {
     let listed = api::list_accounts(&store).await.unwrap();
     let count = |id| listed.iter().find(|a| a.id == id).unwrap().transactions;
     assert_eq!((count(account.id), count(spare.id)), (2, 0));
-    let refused = api::delete_account(&store, account.id).await.unwrap_err().to_string();
+    let plain = |id| dto::DeleteAccount { id, with_transactions: false };
+    let refused = api::delete_account(&store, plain(account.id)).await.unwrap_err().to_string();
     assert!(refused.contains("2 transactions") && refused.contains("1 imports"), "{refused}");
-    api::delete_account(&store, spare.id).await.unwrap();
+    api::delete_account(&store, plain(spare.id)).await.unwrap();
     assert_eq!(api::list_accounts(&store).await.unwrap().len(), 1);
-    assert!(api::delete_account(&store, spare.id).await.is_err(), "already gone");
+    assert!(api::delete_account(&store, plain(spare.id)).await.is_err(), "already gone");
 
     // Rules: changing one of the user's re-categorises with the new version.
     let categories = api::list_categories(&store).await.unwrap();
@@ -360,4 +373,12 @@ async fn editing_rules_and_accounts() {
     assert!(!enabled().await);
     api::set_rule_enabled(&store, dto::EnableRule { id: builtin.id, enabled: true }).await.unwrap();
     assert!(enabled().await);
+
+    // An account can go together with what was imported into it.
+    api::delete_account(&store, dto::DeleteAccount { id: account.id, with_transactions: true }).await.unwrap();
+    assert!(api::list_accounts(&store).await.unwrap().is_empty());
+    assert!(api::list_imports(&store).await.unwrap().is_empty());
+    let left = api::list_transactions(&store, dto::TxQuery { limit: 10, ..Default::default() }).await.unwrap();
+    assert!(left.is_empty());
+    assert_eq!(api::list_rules(&store).await.unwrap().iter().filter(|r| !r.builtin).count(), 1, "rules stay");
 }
