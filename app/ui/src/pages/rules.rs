@@ -10,7 +10,7 @@ use crate::components::Loading;
 use crate::components::{AccountSelect, amount_view};
 use crate::i18n::{Strings, fill};
 use crate::picker::CategoryPicker;
-use crate::{AppCtx, tauri};
+use crate::{AppCtx, TxPreset, tauri};
 
 const FIELDS: [&str; 3] = ["description", "merchant", "type"];
 const OPS: [&str; 5] = ["contains", "word", "equals", "starts_with", "regex"];
@@ -43,6 +43,8 @@ pub fn RulesPage() -> impl IntoView {
     let focused = RwSignal::new(ctx.rule_focus.get_untracked());
     ctx.rule_focus.set(None);
     let open_builtin = RwSignal::new(false);
+    // Most built-in rules match nothing in any one person's data.
+    let only_used = RwSignal::new(true);
     Effect::new(move || {
         let (Some(id), Some(Ok(list))) = (focused.get(), rules.get()) else { return };
         if list.iter().any(|r| r.id == id && r.builtin) {
@@ -244,6 +246,7 @@ pub fn RulesPage() -> impl IntoView {
     // One line of either table.
     let row = move |r: Rule| {
         let (id, builtin) = (r.id, r.builtin);
+        let pattern = r.pattern.clone();
         let draft = RuleDraft {
             field: r.field.clone(),
             op: r.op.clone(),
@@ -276,6 +279,33 @@ pub fn RulesPage() -> impl IntoView {
                 <td>{t.direction_label(&r.direction)}</td>
                 <td>{amount}</td>
                 <td>{r.category}</td>
+                <td class="num">
+                    {match r.transactions {
+                        // Nothing gets its category from it: worth a look, if it is the user's.
+                        0 if !builtin && r.enabled => {
+                            view! { <span class="tag unused" title=t.rule_unused_title>{t.rule_unused}</span> }.into_any()
+                        }
+                        0 => view! { <span class="muted">"0"</span> }.into_any(),
+                        n => {
+                            let label = pattern.clone();
+                            view! {
+                                <button
+                                    class="link"
+                                    title=t.see_transactions
+                                    on:click=move |_| {
+                                        ctx.show_transactions(TxPreset {
+                                            rule: Some((id, label.clone())),
+                                            ..Default::default()
+                                        })
+                                    }
+                                >
+                                    {n}
+                                </button>
+                            }
+                                .into_any()
+                        }
+                    }}
+                </td>
                 <td class="actions">
                         {(!r.enabled).then(|| view! { <span class="tag">{t.tag_disabled}</span> })}
                     {(!builtin)
@@ -318,6 +348,7 @@ pub fn RulesPage() -> impl IntoView {
                         <th scope="col">{t.col_direction}</th>
                         <th scope="col">{t.col_amount}</th>
                         <th scope="col">{t.col_category}</th>
+                        <th scope="col" class="num">{t.nav_transactions}</th>
                         <th scope="col"></th>
                     </tr>
                 </thead>
@@ -477,7 +508,26 @@ pub fn RulesPage() -> impl IntoView {
                 </h2>
             </summary>
             <p class="muted">{t.builtin_rules_hint}</p>
-            {move || split().map(|(_, builtin)| table(builtin))}
+            <label class="check">
+                <input
+                    type="checkbox"
+                    prop:checked=move || only_used.get()
+                    on:change=move |ev| only_used.set(event_target_checked(&ev))
+                />
+                {move || {
+                    let (used, all) = split()
+                        .map_or((0, 0), |(_, builtin)| (builtin.iter().filter(|r| r.transactions > 0).count(), builtin.len()));
+                    fill(t.only_rules_in_use, &[("n", &used), ("total", &all)])
+                }}
+            </label>
+            {move || {
+                split()
+                    .map(|(_, builtin)| {
+                        // The one a link came for is shown whatever it matches.
+                        let keep = |r: &Rule| !only_used.get() || r.transactions > 0 || focused.get() == Some(r.id);
+                        table(builtin.into_iter().filter(keep).collect())
+                    })
+            }}
         </details>
     }
 }

@@ -178,6 +178,7 @@
       .filter((t) => !query.uncategorised || !t.category_id)
       .filter((t) => !query.search || [t.description, t.merchant || ""].some((x) => x.toLowerCase().includes(query.search.toLowerCase())))
       .filter((t) => !query.account_id || t.account_id === query.account_id)
+      .filter((t) => !query.rule_id || (t.source === "rule" && (query.rule_id === uuid(5000)) === (t.merchant === "EDP COMERCIAL-COMER")))
       .filter((t) => !query.category_id || (t.category || "").startsWith(cats.find((c) => c.id === query.category_id).path))
       .filter((t) => (!query.from || t.booking_date >= query.from) && (!query.to || t.booking_date <= query.to))
       .sort((a, b) => {
@@ -244,7 +245,9 @@
       return { ...summary, changed: 0 };
     },
     categorise_all: () => summary,
-    list_rules: () => rules,
+    // How many of the made-up transactions each rule decides (the same split as their `rule` below).
+    list_rules: () => rules.map((r) => ({ ...r, transactions: r.id === uuid(5000) || r.builtin
+      ? txs.filter((t) => t.source === "rule" && (t.merchant === "EDP COMERCIAL-COMER") === !r.builtin).length : 0 })),
     preview_rule: ({ draft }) => {
       const hits = txs.filter((t) => t.description.toLowerCase().includes(draft.pattern.toLowerCase()));
       return { count: hits.length, manual: 0, examples: hits.map((t) => ({

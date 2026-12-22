@@ -114,6 +114,9 @@ pub struct TxQuery {
     /// Case- and accent-insensitive text in the description or the merchant.
     pub search: Option<String>,
     pub limit: u64,
+    /// Only those whose category this rule chose.
+    #[serde(default)]
+    pub rule_id: Option<Uuid>,
     /// The order, when not newest first. It is applied before `limit`.
     #[serde(default)]
     pub sort: Option<TxSort>,
@@ -282,6 +285,11 @@ pub struct Rule {
     pub category: String,
     pub builtin: bool,
     pub enabled: bool,
+    /// How many transactions get their category from it right now. Zero
+    /// when nothing matches, or when another rule or a choice made by hand
+    /// comes first every time.
+    #[serde(default)]
+    pub transactions: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

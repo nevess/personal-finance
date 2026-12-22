@@ -271,7 +271,15 @@ pub async fn tx_list(
         None => None,
     };
     let rows = store
-        .list_transactions(&TxFilter { account_id, from, to, category_ids, uncategorised, limit: Some(limit) })
+        .list_transactions(&TxFilter {
+            account_id,
+            from,
+            to,
+            category_ids,
+            uncategorised,
+            rule_id: None,
+            limit: Some(limit),
+        })
         .await?;
     if rows.is_empty() {
         println!("No transactions.");

@@ -100,6 +100,8 @@ pub struct TxFilter {
     pub category_ids: Option<Vec<Uuid>>,
     /// Only transactions without a category.
     pub uncategorised: bool,
+    /// Only those whose category this rule chose.
+    pub rule_id: Option<Uuid>,
     pub limit: Option<u64>,
 }
 
@@ -362,6 +364,9 @@ impl Store {
         }
         if filter.uncategorised {
             query = query.filter(txn::Column::CategoryId.is_null());
+        }
+        if let Some(rule_id) = filter.rule_id {
+            query = query.filter(txn::Column::RuleId.eq(rule_id));
         }
         let rows = query
             .order_by_desc(txn::Column::BookingDate)

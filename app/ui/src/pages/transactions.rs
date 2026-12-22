@@ -39,6 +39,8 @@ pub fn TransactionsPage() -> impl IntoView {
     let preset = ctx.tx_preset.get_untracked().unwrap_or_default();
     ctx.tx_preset.set(None);
     let account = RwSignal::new(None::<Uuid>);
+    // Set only by a link from the Rules page; shown as a chip to remove.
+    let rule = RwSignal::new(preset.rule);
     let category = RwSignal::new(preset.category_id);
     let uncategorised = RwSignal::new(preset.uncategorised);
     let from = RwSignal::new(preset.from);
@@ -55,6 +57,7 @@ pub fn TransactionsPage() -> impl IntoView {
             from: date(from.get()),
             to: date(to.get()),
             category_id: category.get(),
+            rule_id: rule.get().map(|(id, _)| id),
             uncategorised: uncategorised.get(),
             search: Some(search.get()).filter(|s| !s.trim().is_empty()),
             limit: limit.get(),
@@ -72,6 +75,7 @@ pub fn TransactionsPage() -> impl IntoView {
         from.set(String::new());
         to.set(String::new());
         limit.set(PAGE);
+        rule.set(None);
     };
 
     view! {
@@ -127,6 +131,24 @@ pub fn TransactionsPage() -> impl IntoView {
                     <DateInput value=to label=t.to />
                 </label>
             </div>
+            {move || {
+                rule.get()
+                    .map(|(_, name)| {
+                        view! {
+                            <span class="filter-chip">
+                                {fill(t.filter_rule, &[("rule", &name)])}
+                                <button
+                                    class="ghost small"
+                                    title=t.remove_filter
+                                    aria-label=t.remove_filter
+                                    on:click=move |_| rule.set(None)
+                                >
+                                    "✕"
+                                </button>
+                            </span>
+                        }
+                    })
+            }}
             <button class="ghost" on:click=clear>
                 {t.clear}
             </button>

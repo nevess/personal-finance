@@ -120,6 +120,8 @@ pub struct TxPreset {
     /// "YYYY-MM-DD", or empty.
     pub from: String,
     pub to: String,
+    /// Only what this rule categorised, and how to name the rule.
+    pub rule: Option<(Uuid, String)>,
 }
 
 impl TxPreset {

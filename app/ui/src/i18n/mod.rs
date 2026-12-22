@@ -216,7 +216,11 @@ strings! {
     matches,
     /// {n}
     manual_stay,
-    your_rules, builtin_rules_hint, see_rule,
+    your_rules, builtin_rules_hint, see_rule, rule_unused, rule_unused_title, remove_filter,
+    /// {n} {total}
+    only_rules_in_use,
+    /// {rule}
+    filter_rule,
     /// {n}
     builtin_rules,
     no_rules, tag_builtin, tag_disabled, disable, delete,

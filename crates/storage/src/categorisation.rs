@@ -7,7 +7,8 @@ use pf_domain::defaults::{self, PATH_SEPARATOR};
 use pf_domain::{CategoryKind, CategorySource, Direction, MatchField, MatchOp};
 use sea_orm::sea_query::{Expr, ExprTrait, OnConflict};
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, TransactionTrait,
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect,
+    TransactionTrait,
 };
 use uuid::Uuid;
 
@@ -338,6 +339,21 @@ impl Store {
         model.version = Set(version + 1);
         model.updated_at = Set(Utc::now());
         rule_record(model.update(&self.db).await?)
+    }
+
+    /// How many transactions get their category from each rule (rules that
+    /// decide none are absent).
+    pub async fn rule_transaction_counts(&self) -> Result<HashMap<Uuid, u64>> {
+        let rows: Vec<(Option<Uuid>, i64)> = txn::Entity::find()
+            .select_only()
+            .column(txn::Column::RuleId)
+            .column_as(txn::Column::Id.count(), "n")
+            .filter(txn::Column::RuleId.is_not_null())
+            .group_by(txn::Column::RuleId)
+            .into_tuple()
+            .all(&self.db)
+            .await?;
+        Ok(rows.into_iter().filter_map(|(id, n)| id.map(|id| (id, u64::try_from(n).unwrap_or(0)))).collect())
     }
 
     /// Finds a rule by full id or by the end of its id (as `pf` displays it).

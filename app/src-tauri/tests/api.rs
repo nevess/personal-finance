@@ -353,6 +353,13 @@ async fn editing_rules_and_accounts() {
     let rules = api::list_rules(&store).await.unwrap();
     let mine = rules.iter().find(|r| !r.builtin).unwrap();
 
+    // A rule knows how many transactions it decides, and they can be listed.
+    assert_eq!(mine.transactions, 1);
+    assert!(rules.iter().filter(|r| r.builtin).any(|r| r.transactions == 0), "most built-ins match nothing here");
+    let by_mine = dto::TxQuery { rule_id: Some(mine.id), limit: 10, ..Default::default() };
+    let decided = api::list_transactions(&store, by_mine).await.unwrap();
+    assert_eq!(decided.iter().map(|t| t.description.contains("QUINTA DO ZE")).collect::<Vec<_>>(), [true]);
+
     // Each transaction says which rule chose its category: mine, or one that came with the app.
     let listed = api::list_transactions(&store, dto::TxQuery { limit: 10, ..Default::default() }).await.unwrap();
     let chosen_by = |text: &str| listed.iter().find(|t| t.description.contains(text)).unwrap().rule;

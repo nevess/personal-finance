@@ -251,6 +251,7 @@ pub async fn list_transactions(store: &Store, q: dto::TxQuery) -> Result<Vec<dto
             to: q.to,
             category_ids,
             uncategorised: q.uncategorised,
+            rule_id: q.rule_id,
             // Text search and sorting happen after the query, over everything.
             limit: if search.is_some() || q.sort.is_some() { None } else { Some(limit) },
         })
@@ -338,6 +339,7 @@ pub async fn categorise_all(store: &Store) -> Result<dto::CategoriseSummary> {
 
 pub async fn list_rules(store: &Store) -> Result<Vec<dto::Rule>> {
     let paths: HashMap<Uuid, String> = store.list_categories().await?.into_iter().map(|c| (c.id, c.path)).collect();
+    let counts = store.rule_transaction_counts().await?;
     Ok(store
         .list_rules()
         .await?
@@ -357,6 +359,7 @@ pub async fn list_rules(store: &Store) -> Result<Vec<dto::Rule>> {
             category_id: r.category_id,
             builtin: r.builtin,
             enabled: r.enabled,
+            transactions: counts.get(&r.id).copied().unwrap_or(0),
         })
         .collect())
 }
