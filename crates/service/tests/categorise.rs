@@ -45,6 +45,7 @@ async fn import(store: &Store, account: &AccountRecord, txs: Vec<RawTransaction>
             file_hash: None,
             instance_id: Uuid::now_v7(),
             currency: "EUR".into(),
+            start_date: None,
             rows: txs.into_iter().zip(fps).collect(),
         })
         .await

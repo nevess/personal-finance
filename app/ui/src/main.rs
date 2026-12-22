@@ -500,6 +500,7 @@ mod tests {
             shared: true,
             last_synced_at: synced.map(|s| s.parse().unwrap()),
             last_error: error.map(Into::into),
+            start_date: None,
         }
     }
 

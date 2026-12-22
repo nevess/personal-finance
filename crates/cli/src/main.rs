@@ -3,6 +3,7 @@ mod budget;
 mod cats;
 mod output;
 
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -114,6 +115,12 @@ struct ImportArgs {
     /// Bundled format (see `pf formats`) or a path to a format file (TOML)
     #[arg(long, short)]
     format: String,
+    /// Leave out transactions before this day (YYYY-MM-DD). Asked for when not given
+    #[arg(long, value_name = "DATE", conflicts_with = "all")]
+    from: Option<NaiveDate>,
+    /// Import every transaction in the file, without asking for a start date
+    #[arg(long)]
+    all: bool,
     /// Parse and show the rows without storing anything
     #[arg(long)]
     dry_run: bool,
@@ -308,6 +315,7 @@ async fn import(ctx: &AppContext, args: ImportArgs) -> Result<()> {
     let format = load_format(&args.format)?;
     let store = ctx.open_store().await?;
     let account = find_account(&store, &args.account).await?;
+    let start_date = start_date(args.from, args.all, "everything in the file")?;
 
     let report = import_file(
         &store,
@@ -316,6 +324,7 @@ async fn import(ctx: &AppContext, args: ImportArgs) -> Result<()> {
             account: &account,
             file: &args.file,
             format: &format,
+            start_date,
             dry_run: args.dry_run,
             force: args.force,
         },
@@ -323,7 +332,7 @@ async fn import(ctx: &AppContext, args: ImportArgs) -> Result<()> {
     .await?;
 
     match report {
-        ImportReport::DryRun { transactions, warnings } => {
+        ImportReport::DryRun { transactions, before_start, warnings } => {
             print_warnings(&warnings);
             print_table(
                 &["Date", "Value date", "Type", "Amount", "Balance", "Description"],
@@ -343,6 +352,7 @@ async fn import(ctx: &AppContext, args: ImportArgs) -> Result<()> {
                     .collect(),
             );
             println!("\nDry run: {} transactions parsed, nothing stored.", transactions.len());
+            print_before_start(before_start);
         }
         ImportReport::AlreadyImported(batch) => {
             bail!(
@@ -352,7 +362,7 @@ async fn import(ctx: &AppContext, args: ImportArgs) -> Result<()> {
                 batch.inserted_count
             );
         }
-        ImportReport::Imported { outcome, warnings, categorised } => {
+        ImportReport::Imported { outcome, before_start, warnings, categorised } => {
             print_warnings(&warnings);
             println!(
                 "Imported {} new transactions into '{}' ({} already present).",
@@ -360,12 +370,38 @@ async fn import(ctx: &AppContext, args: ImportArgs) -> Result<()> {
                 account.name,
                 outcome.duplicates()
             );
+            print_before_start(before_start);
             if let Some(summary) = categorised {
                 print_summary(&summary);
             }
         }
     }
     Ok(())
+}
+
+fn print_before_start(count: usize) {
+    if count > 0 {
+        println!("{count} transactions before the start date were left out.");
+    }
+}
+
+/// The day to bring transactions from: as given, or else asked for. `None` is
+/// everything. Scripts have no one to ask, and get everything.
+pub(crate) fn start_date(from: Option<NaiveDate>, all: bool, everything: &str) -> Result<Option<NaiveDate>> {
+    if from.is_some() || all || !std::io::stdin().is_terminal() {
+        return Ok(from);
+    }
+    loop {
+        eprint!("Bring transactions from which day on? (YYYY-MM-DD, or Enter for {everything}): ");
+        let mut line = String::new();
+        if std::io::stdin().read_line(&mut line)? == 0 || line.trim().is_empty() {
+            return Ok(None);
+        }
+        match line.trim().parse() {
+            Ok(date) => return Ok(Some(date)),
+            Err(_) => eprintln!("That isn't a date like 2026-01-31."),
+        }
+    }
 }
 
 pub(crate) async fn find_account(store: &Store, key: &str) -> Result<pf_storage::AccountRecord> {

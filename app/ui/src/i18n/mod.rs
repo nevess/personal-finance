@@ -187,6 +187,9 @@ strings! {
     import_title, import_sub, field_account, field_format, field_file, choose_file, drop_hint, preview, import_button, past_imports, no_imports, col_source,
     /// {inserted} {rows}
     import_counts,
+    start_date, import_start_hint,
+    /// {n}
+    before_start,
     date_placeholder, pick_date, month, year,
     working, need_account, need_file,
     /// {inserted} {duplicates}
@@ -348,6 +351,9 @@ strings! {
     bank_card_hint,
     bank_never,
     bank_not_linked,
+    bank_start_hint, bank_start_confirm, bank_start_change, bank_since_all,
+    /// {date}
+    bank_since,
     bank_not_shared,
     bank_finish_title,
     bank_finish_text,

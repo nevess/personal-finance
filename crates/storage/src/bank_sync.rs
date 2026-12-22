@@ -38,6 +38,8 @@ pub struct BankAccountRecord {
     pub last_synced_at: Option<DateTime<Utc>>,
     pub next_sync_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
+    /// Only transactions from this day on are wanted; `None` = all.
+    pub start_date: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone)]
@@ -73,6 +75,7 @@ fn account_record(a: bank_account::Model) -> BankAccountRecord {
         last_synced_at: a.last_synced_at,
         next_sync_at: a.next_sync_at,
         last_error: a.last_error,
+        start_date: a.start_date,
     }
 }
 
@@ -203,6 +206,7 @@ impl Store {
                         last_synced_at: Set(None),
                         next_sync_at: Set(None),
                         last_error: Set(None),
+                        start_date: Set(None),
                     }
                     .insert(&db_tx)
                     .await?;
@@ -231,17 +235,28 @@ impl Store {
         Ok(())
     }
 
-    /// Chooses which of our accounts a bank account feeds (`None` = none).
-    /// The next sync then fetches the full history again.
-    pub async fn link_bank_account(&self, id: Uuid, account_id: Option<Uuid>) -> Result<()> {
+    /// Chooses which of our accounts a bank account feeds (`None` = none),
+    /// and from which day on (`None` = everything the bank has).
+    ///
+    /// The next sync then fetches from that day again, unless only the date
+    /// changed, to a later one: there is nothing new to fetch then, and what
+    /// is stored stays.
+    pub async fn link_bank_account(
+        &self,
+        id: Uuid,
+        account_id: Option<Uuid>,
+        start_date: Option<NaiveDate>,
+    ) -> Result<()> {
+        let start_date = start_date.filter(|_| account_id.is_some());
         let bank = bank_account::Entity::find_by_id(id)
             .one(&self.db)
             .await?
             .ok_or_else(|| StoreError::Invalid("bank account not found".into()))?;
-        if bank.account_id == account_id {
+        let same_account = bank.account_id == account_id;
+        if same_account && bank.start_date == start_date {
             return Ok(());
         }
-        if let Some(account_id) = account_id {
+        if let Some(account_id) = account_id.filter(|_| !same_account) {
             let ours = account::Entity::find_by_id(account_id)
                 .one(&self.db)
                 .await?
@@ -260,13 +275,26 @@ impl Store {
                 return Err(StoreError::Conflict(format!("'{}' is already linked to another bank account", ours.name)));
             }
         }
+        let goes_further_back = match (bank.start_date, start_date) {
+            (Some(old), Some(new)) => new < old,
+            (old, None) => old.is_some(),
+            (None, Some(_)) => false,
+        };
         let mut model: bank_account::ActiveModel = bank.into();
         model.account_id = Set(account_id);
-        model.last_synced_at = Set(None);
-        model.next_sync_at = Set(None);
-        model.last_error = Set(None);
+        model.start_date = Set(start_date);
+        if !same_account || goes_further_back {
+            model.last_synced_at = Set(None);
+            model.next_sync_at = Set(None);
+            model.last_error = Set(None);
+        }
         model.update(&self.db).await?;
-        tracing::info!("bank account {}", if account_id.is_some() { "linked" } else { "unlinked" });
+        let what = match account_id {
+            _ if same_account => "start date changed",
+            Some(_) => "linked",
+            None => "unlinked",
+        };
+        tracing::info!("bank account {what}");
         Ok(())
     }
 
@@ -287,14 +315,25 @@ impl Store {
         Ok(update.exec(&self.db).await?.rows_affected > 0)
     }
 
-    /// `account_id` is the link the sync ran for: if it changed meanwhile,
-    /// the result says nothing about the new one.
-    pub async fn bank_sync_succeeded(&self, id: Uuid, account_id: Uuid, at: DateTime<Utc>) -> Result<()> {
+    /// `account_id` and `start_date` are what the sync ran for: if they
+    /// changed meanwhile, the result says nothing about the new ones.
+    pub async fn bank_sync_succeeded(
+        &self,
+        id: Uuid,
+        account_id: Uuid,
+        start_date: Option<NaiveDate>,
+        at: DateTime<Utc>,
+    ) -> Result<()> {
+        let same_start = match start_date {
+            Some(date) => bank_account::Column::StartDate.eq(date),
+            None => bank_account::Column::StartDate.is_null(),
+        };
         bank_account::Entity::update_many()
             .col_expr(bank_account::Column::LastSyncedAt, Expr::value(at))
             .col_expr(bank_account::Column::LastError, Expr::value(None::<String>))
             .filter(bank_account::Column::Id.eq(id))
             .filter(bank_account::Column::AccountId.eq(account_id))
+            .filter(same_start)
             .exec(&self.db)
             .await?;
         Ok(())

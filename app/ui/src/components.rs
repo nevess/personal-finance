@@ -43,12 +43,16 @@ pub fn parse_date(text: &str, format: &str) -> Option<NaiveDate> {
 }
 
 /// A date typed the way the app prints it, with the calendar one button
-/// away. `value` holds "YYYY-MM-DD", or nothing.
+/// away. `value` holds "YYYY-MM-DD", or nothing. `invalid` tells when what is
+/// typed isn't a date: `value` is then still the one before.
 #[component]
-pub fn DateInput(value: RwSignal<String>, #[prop(into)] label: String) -> impl IntoView {
+pub fn DateInput(
+    value: RwSignal<String>,
+    #[prop(into)] label: String,
+    #[prop(default = RwSignal::new(false))] invalid: RwSignal<bool>,
+) -> impl IntoView {
     let t = expect_context::<AppCtx>().t();
     let calendar = NodeRef::<Input>::new();
-    let invalid = RwSignal::new(false);
     let shown = move || {
         NaiveDate::parse_from_str(&value.get(), "%Y-%m-%d")
             .map(|date| date.format(t.format.date).to_string())

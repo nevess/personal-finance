@@ -242,7 +242,7 @@ pub async fn sync(store: &Store, client: &Client, instance_id: Uuid, force: bool
                         synced.skipped,
                         (Utc::now() - now).num_seconds()
                     );
-                    store.bank_sync_succeeded(bank_account.id, account.id, now).await?;
+                    store.bank_sync_succeeded(bank_account.id, account.id, bank_account.start_date, now).await?;
                     (Ok(synced), false)
                 }
                 Err(e) => {
@@ -278,8 +278,12 @@ async fn sync_account(
     uid: &str,
     account: &AccountRecord,
 ) -> Result<Synced> {
-    let from = bank_account.last_synced_at.map(|at| at.date_naive() - Duration::days(OVERLAP_DAYS));
-    let mapped = map_transactions(client.transactions(uid, from).await?, &account.currency);
+    // `None` sorts first: the later of the two, or whichever there is.
+    let start = bank_account.start_date;
+    let from = bank_account.last_synced_at.map(|at| at.date_naive() - Duration::days(OVERLAP_DAYS)).max(start);
+    let mut mapped = map_transactions(client.transactions(uid, from).await?, &account.currency);
+    // The bank may answer with more than was asked for.
+    mapped.transactions.retain(|t| start.is_none_or(|start| t.booking_date >= start));
     let fps = fingerprints(account.id, &mapped.transactions);
     let rows = mapped.transactions.into_iter().zip(fps).collect();
     let deduplicated = drop_other_source_duplicates(store, account.id, ImportSource::Api, rows).await?;
@@ -295,6 +299,7 @@ async fn sync_account(
                 file_hash: None,
                 instance_id,
                 currency: account.currency.clone(),
+                start_date: start,
                 rows: deduplicated.rows,
             })
             .await?

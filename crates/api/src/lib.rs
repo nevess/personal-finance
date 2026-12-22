@@ -70,6 +70,9 @@ pub struct ImportRequest {
     pub account_id: Uuid,
     /// Bundled format id or a path to a format file.
     pub format: String,
+    /// Leave out transactions booked before this day; `None` = take all.
+    #[serde(default)]
+    pub start_date: Option<NaiveDate>,
     pub dry_run: bool,
     pub force: bool,
 }
@@ -98,9 +101,23 @@ pub struct CategoriseSummary {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ImportResult {
-    DryRun { rows: Vec<ParsedRow>, warnings: Vec<String> },
-    AlreadyImported { imported_at: String, inserted: i32 },
-    Imported { inserted: usize, duplicates: usize, warnings: Vec<String>, summary: Option<CategoriseSummary> },
+    DryRun {
+        rows: Vec<ParsedRow>,
+        /// How many were left out for being before the start date.
+        before_start: usize,
+        warnings: Vec<String>,
+    },
+    AlreadyImported {
+        imported_at: String,
+        inserted: i32,
+    },
+    Imported {
+        inserted: usize,
+        duplicates: usize,
+        before_start: usize,
+        warnings: Vec<String>,
+        summary: Option<CategoriseSummary>,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -533,6 +550,8 @@ pub struct BankAccount {
     /// Local time.
     pub last_synced_at: Option<NaiveDateTime>,
     pub last_error: Option<String>,
+    /// Only transactions from this day on are wanted; `None` = all.
+    pub start_date: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -547,6 +566,9 @@ pub struct LinkBankAccount {
     pub bank_account_id: Uuid,
     /// `None` stops syncing it.
     pub account_id: Option<Uuid>,
+    /// Fetch transactions from this day on; `None` = all the bank has.
+    #[serde(default)]
+    pub start_date: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

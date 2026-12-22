@@ -63,6 +63,7 @@ pub mod import_batch {
         pub row_count: i32,
         pub inserted_count: i32,
         pub imported_at: DateTimeUtc,
+        pub start_date: Option<Date>,
     }
 
     #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
@@ -252,6 +253,7 @@ pub mod bank_account {
         pub next_sync_at: Option<DateTimeUtc>,
         #[sea_orm(column_type = "Text", nullable)]
         pub last_error: Option<String>,
+        pub start_date: Option<Date>,
     }
 
     #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

@@ -131,8 +131,9 @@
     },
     link_bank_account: ({ request }) => {
       const all = bank.connections.flatMap((c) => c.accounts);
-      if (request.account_id && all.some((a) => a.account_id === request.account_id)) throw "that account is already linked to another bank account";
-      all.find((a) => a.id === request.bank_account_id).account_id = request.account_id;
+      if (request.account_id && all.some((a) => a.id !== request.bank_account_id && a.account_id === request.account_id)) throw "that account is already linked to another bank account";
+      Object.assign(all.find((a) => a.id === request.bank_account_id),
+        { account_id: request.account_id, start_date: request.account_id && request.start_date });
       return null;
     },
     disconnect_bank: ({ id }) => { bank.connections = bank.connections.filter((c) => c.id !== id); return true; },
@@ -170,9 +171,10 @@
     ],
     pick_import_file: () => "C:\\Users\\exemplo\\Downloads\\novobanco.xls",
     import_file: ({ request }) => request.dry_run
-      ? { kind: "dry_run", warnings: [], rows: txs.map((t) => ({ booking_date: t.booking_date, value_date: null,
+      ? { kind: "dry_run", warnings: [], before_start: txs.filter((t) => t.booking_date < (request.start_date || "")).length,
+        rows: txs.filter((t) => t.booking_date >= (request.start_date || "")).map((t) => ({ booking_date: t.booking_date, value_date: null,
           operation_type: "TPA", amount_minor: t.amount_minor, balance_after_minor: 100000, description: t.description })) }
-      : { kind: "imported", inserted: 8, duplicates: 0, warnings: [], summary },
+      : { kind: "imported", inserted: 8, duplicates: 0, before_start: 0, warnings: [], summary },
     // ?mock=empty has no transactions; ?mock=many has 480, to try "show more".
     list_transactions: ({ query }) => ({ empty: [], many: Array.from({ length: 60 }).flatMap((_, k) => txs.map((t, i) => ({ ...t, id: uuid(100000 + k * 100 + i) }))) }[new URLSearchParams(location.search).get("mock")] || txs)
       .filter((t) => !query.uncategorised || !t.category_id)

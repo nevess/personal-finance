@@ -1,12 +1,12 @@
 //! Automatic bank sync: connections, account links and setup.
 
+use chrono::NaiveDate;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use pf_api::{BankAccount, BankConnection, BankSettings, ConnectBank, LinkBankAccount};
 use uuid::Uuid;
 
-use crate::components::AccountSelect;
-use crate::components::Loading;
+use crate::components::{AccountSelect, DateInput, Loading};
 use crate::i18n::fill;
 use crate::{AppCtx, sync_banks, tauri};
 
@@ -159,9 +159,23 @@ fn AccountRow(account: BankAccount) -> impl IntoView {
     let ctx = expect_context::<AppCtx>();
     let t = ctx.t();
     let id = account.id;
-    let link = move |account_id: Option<Uuid>| {
+    let linked_to = account.account_id;
+    let current_start = account.start_date;
+    // What the picker shows: the choice, while its start date is being asked.
+    let chosen = RwSignal::new(linked_to);
+    let asking = RwSignal::new(false);
+    let start = RwSignal::new(String::new());
+    let start_invalid = RwSignal::new(false);
+    let ask = move || {
+        start.set(current_start.map(|d| d.to_string()).unwrap_or_default());
+        start_invalid.set(false);
+        asking.set(true);
+    };
+    let link = move |account_id: Option<Uuid>, start_date: Option<NaiveDate>| {
+        asking.set(false);
         spawn_local(async move {
-            let linked = tauri::link_bank_account(LinkBankAccount { bank_account_id: id, account_id }).await;
+            let request = LinkBankAccount { bank_account_id: id, account_id, start_date };
+            let linked = tauri::link_bank_account(request).await;
             // Also after an error, so the picker goes back to what is stored.
             ctx.changed();
             match linked {
@@ -170,6 +184,21 @@ fn AccountRow(account: BankAccount) -> impl IntoView {
                 Err(e) => ctx.error(e),
             }
         });
+    };
+    // Nothing is linked, and so nothing fetched, until the date is confirmed.
+    let choose = move |account_id: Option<Uuid>| {
+        chosen.set(account_id);
+        if account_id.is_none() {
+            link(None, None);
+        } else if account_id == linked_to {
+            asking.set(false);
+        } else {
+            ask();
+        }
+    };
+    let cancel = move |_| {
+        chosen.set(linked_to);
+        asking.set(false);
     };
     let last = match account.last_synced_at {
         Some(at) => at.format(&format!("{} %H:%M", t.format.date)).to_string(),
@@ -190,10 +219,46 @@ fn AccountRow(account: BankAccount) -> impl IntoView {
             </td>
             <td>
                 <AccountSelect
-                    value=Signal::stored(account.account_id)
-                    on_change=Callback::new(link)
+                    value=chosen
+                    on_change=Callback::new(choose)
                     placeholder=t.bank_not_linked
                 />
+                {move || {
+                    if asking.get() {
+                        view! {
+                            <div class="start-date">
+                                <span class="small-text">{t.start_date}</span>
+                                <DateInput value=start label=t.start_date invalid=start_invalid />
+                                <span class="hint">{t.bank_start_hint}</span>
+                                <div class="buttons">
+                                    <button
+                                        class="primary small"
+                                        prop:disabled=move || start_invalid.get()
+                                        on:click=move |_| link(chosen.get_untracked(), start.get_untracked().parse().ok())
+                                    >
+                                        {move || if chosen.get() == linked_to { t.save } else { t.bank_start_confirm }}
+                                    </button>
+                                    <button class="small" on:click=cancel>{t.cancel}</button>
+                                </div>
+                            </div>
+                        }
+                            .into_any()
+                    } else if linked_to.is_some() {
+                        let since = match current_start {
+                            Some(date) => fill(t.bank_since, &[("date", &date.format(t.format.date))]),
+                            None => t.bank_since_all.to_owned(),
+                        };
+                        view! {
+                            <div class="muted small-text">
+                                {since} " "
+                                <button class="link small-text" on:click=move |_| ask()>{t.bank_start_change}</button>
+                            </div>
+                        }
+                            .into_any()
+                    } else {
+                        ().into_any()
+                    }
+                }}
             </td>
             <td>
                 {last}

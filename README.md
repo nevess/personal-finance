@@ -109,6 +109,10 @@ Monthly budgets per category (they include sub-categories; a change applies from
 `-f` takes a bundled format (`novobanco`, `bancobest`) or a path to your own format file
 (e.g. `samples\formats\generic-pt-debit-credit.toml` with `samples\sample-statement.csv`).
 
+Importing (and `pf bank link`) asks from which day on to bring transactions; earlier ones are left
+out. Give it with `--from 2026-01-01`, or `--all` for everything, to not be asked. A script that
+gives neither gets everything.
+
 Re-importing the same file, or an export with overlapping dates, never creates duplicates.
 
 ## Bank sync

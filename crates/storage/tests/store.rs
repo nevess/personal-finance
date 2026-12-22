@@ -58,6 +58,7 @@ async fn exercise(store: &Store) {
             file_hash: Some(hash.into()),
             instance_id: Uuid::now_v7(),
             currency: account.currency.clone(),
+            start_date: None,
             rows: txs.into_iter().zip(fps).collect(),
         }
     };
@@ -73,7 +74,7 @@ async fn exercise(store: &Store) {
         store.record_import(import(vec![tx(2, -4_530, "Continente"), tx(3, 200_000, "SALARIO")], "h2")).await.unwrap();
     assert_eq!((second.inserted, second.duplicates()), (1, 1));
 
-    let batch = store.find_batch_by_hash(account.id, "h1").await.unwrap().unwrap();
+    let batch = store.find_batch_by_hash(account.id, "h1", None).await.unwrap().unwrap();
     assert_eq!(batch.inserted_count, 3);
 
     let all = store.list_transactions(&TxFilter { account_id: Some(account.id), ..Default::default() }).await.unwrap();

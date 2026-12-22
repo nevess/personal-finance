@@ -54,6 +54,7 @@ async fn commands_end_to_end() {
             file_hash: None,
             instance_id: Uuid::now_v7(),
             currency: "EUR".into(),
+            start_date: None,
             rows: txs.into_iter().zip(fps).collect(),
         })
         .await
@@ -140,6 +141,7 @@ async fn archiving_a_category_stops_automatic_assignment() {
             file_hash: None,
             instance_id: Uuid::now_v7(),
             currency: "EUR".into(),
+            start_date: None,
             rows: txs.into_iter().zip(fps).collect(),
         })
         .await
@@ -210,6 +212,7 @@ async fn budgets_through_the_commands() {
             file_hash: None,
             instance_id: Uuid::now_v7(),
             currency: "EUR".into(),
+            start_date: None,
             rows: txs.into_iter().zip(fps).collect(),
         })
         .await
@@ -291,6 +294,7 @@ async fn editing_rules_and_accounts() {
             file_hash: None,
             instance_id: Uuid::now_v7(),
             currency: "EUR".into(),
+            start_date: None,
             rows: txs.into_iter().zip(fps).collect(),
         })
         .await
@@ -426,6 +430,7 @@ async fn suggestions_and_categorising_several() {
             file_hash: None,
             instance_id: Uuid::now_v7(),
             currency: "EUR".into(),
+            start_date: None,
             rows: txs.into_iter().zip(fps).collect(),
         })
         .await

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use chrono::{Local, Utc};
+use chrono::{Local, NaiveDate, Utc};
 use pf_openbanking::BankId;
 use pf_service::AppContext;
 use pf_service::bank;
@@ -51,6 +51,12 @@ pub enum BankCmd {
         bank_account: String,
         /// Account name or id, or "none" to stop syncing it
         account: String,
+        /// Fetch transactions from this day on (YYYY-MM-DD). Asked for when not given
+        #[arg(long, value_name = "DATE", conflicts_with = "all")]
+        from: Option<NaiveDate>,
+        /// Fetch everything the bank has, without asking for a start date
+        #[arg(long)]
+        all: bool,
     },
     /// Fetch new transactions
     Sync {
@@ -99,17 +105,19 @@ pub async fn run(ctx: &AppContext, cmd: BankCmd) -> Result<()> {
             authorise(&store, &client, &url).await?;
         }
         BankCmd::List => list(&ctx.open_store().await?).await?,
-        BankCmd::Link { bank_account, account } => {
+        BankCmd::Link { bank_account, account, from, all } => {
             let store = ctx.open_store().await?;
             let accounts = bank::connections(&store).await?.into_iter().flat_map(|c| c.accounts);
             let id = resolve(&bank_account, accounts.map(|a| a.id), "bank account")?;
             if account.eq_ignore_ascii_case("none") {
-                store.link_bank_account(id, None).await?;
+                store.link_bank_account(id, None, None).await?;
                 println!("Unlinked; it won't be synced any more.");
             } else {
                 let account = crate::find_account(&store, &account).await?;
-                store.link_bank_account(id, Some(account.id)).await?;
-                println!("Linked to '{}'. Next: pf bank sync", account.name);
+                let start_date = crate::start_date(from, all, "everything the bank has")?;
+                store.link_bank_account(id, Some(account.id), start_date).await?;
+                let since = start_date.map(|d| format!(", from {d} on")).unwrap_or_default();
+                println!("Linked to '{}'{since}. Next: pf bank sync", account.name);
             }
         }
         BankCmd::Sync { due } => {
@@ -189,7 +197,7 @@ async fn list(store: &Store) -> Result<()> {
         };
         println!("{} [{}] {status}", c.bank_name, short_id(c.id));
         print_table(
-            &["Id", "Bank account", "Type", "Number", "Linked to", "Last sync", "Problem"],
+            &["Id", "Bank account", "Type", "Number", "Linked to", "From", "Last sync", "Problem"],
             &[],
             c.accounts
                 .into_iter()
@@ -200,6 +208,7 @@ async fn list(store: &Store) -> Result<()> {
                         if a.is_card { "card" } else { "account" }.into(),
                         a.iban_masked.unwrap_or_default(),
                         ours.iter().find(|o| Some(o.id) == a.account_id).map(|o| o.name.clone()).unwrap_or_default(),
+                        a.start_date.map(|d| d.to_string()).unwrap_or_default(),
                         a.last_synced_at
                             .map(|t| t.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string())
                             .unwrap_or_default(),

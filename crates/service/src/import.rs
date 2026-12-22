@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
+use chrono::NaiveDate;
 use pf_domain::fingerprint::{fingerprints, sha256_hex};
 use pf_domain::{ImportSource, RawTransaction};
 use pf_importers::{ImportFormat, presets};
@@ -15,6 +16,8 @@ pub struct ImportRequest<'a> {
     pub account: &'a AccountRecord,
     pub file: &'a Path,
     pub format: &'a ImportFormat,
+    /// Leave out transactions booked before this day; `None` = take all.
+    pub start_date: Option<NaiveDate>,
     /// Parse only; store nothing.
     pub dry_run: bool,
     /// Import even if this exact file was imported before (dedup still applies).
@@ -23,9 +26,19 @@ pub struct ImportRequest<'a> {
 
 #[derive(Debug)]
 pub enum ImportReport {
-    DryRun { transactions: Vec<RawTransaction>, warnings: Vec<String> },
+    DryRun {
+        transactions: Vec<RawTransaction>,
+        /// How many were left out for being before the start date.
+        before_start: usize,
+        warnings: Vec<String>,
+    },
     AlreadyImported(ImportBatchRecord),
-    Imported { outcome: ImportOutcome, warnings: Vec<String>, categorised: Option<CategoriseSummary> },
+    Imported {
+        outcome: ImportOutcome,
+        before_start: usize,
+        warnings: Vec<String>,
+        categorised: Option<CategoriseSummary>,
+    },
 }
 
 /// `spec` is a bundled preset id (e.g. `novobanco`) or a path to a TOML file.
@@ -46,15 +59,19 @@ pub fn load_format(spec: &str) -> Result<ImportFormat> {
 
 pub async fn import_file(store: &Store, instance_id: Uuid, req: ImportRequest<'_>) -> Result<ImportReport> {
     let bytes = std::fs::read(req.file).with_context(|| format!("reading {}", req.file.display()))?;
-    let parsed = req.format.parse(&bytes).with_context(|| format!("parsing {}", req.file.display()))?;
+    let mut parsed = req.format.parse(&bytes).with_context(|| format!("parsing {}", req.file.display()))?;
+
+    let in_file = parsed.transactions.len();
+    parsed.transactions.retain(|t| req.start_date.is_none_or(|start| t.booking_date >= start));
+    let before_start = in_file - parsed.transactions.len();
 
     if req.dry_run {
-        return Ok(ImportReport::DryRun { transactions: parsed.transactions, warnings: parsed.warnings });
+        return Ok(ImportReport::DryRun { transactions: parsed.transactions, before_start, warnings: parsed.warnings });
     }
 
     let file_hash = sha256_hex(&bytes);
     if !req.force
-        && let Some(previous) = store.find_batch_by_hash(req.account.id, &file_hash).await?
+        && let Some(previous) = store.find_batch_by_hash(req.account.id, &file_hash, req.start_date).await?
     {
         return Ok(ImportReport::AlreadyImported(previous));
     }
@@ -71,12 +88,13 @@ pub async fn import_file(store: &Store, instance_id: Uuid, req: ImportRequest<'_
             file_hash: Some(file_hash),
             instance_id,
             currency: req.account.currency.clone(),
+            start_date: req.start_date,
             rows,
         })
         .await?;
     outcome.total = total;
     info!(
-        "imported {} into '{}': {} new, {} already present, {} rows skipped",
+        "imported {} into '{}': {} new, {} already present, {before_start} before the start date, {} rows skipped",
         req.file.file_name().unwrap_or_default().to_string_lossy(),
         req.account.name,
         outcome.inserted,
@@ -85,5 +103,5 @@ pub async fn import_file(store: &Store, instance_id: Uuid, req: ImportRequest<'_
     );
     // New transactions get categorised straight away.
     let categorised = if outcome.inserted > 0 { Some(categorise_all(store).await?) } else { None };
-    Ok(ImportReport::Imported { outcome, warnings: parsed.warnings, categorised })
+    Ok(ImportReport::Imported { outcome, before_start, warnings: parsed.warnings, categorised })
 }

@@ -69,7 +69,7 @@ The `domain` and `categoriser` crates don't depend on the DB or Tauri, so all ca
 ```
 institution(id, name, bic)
 account(id, institution_id, name, iban_masked, type[current|savings|card], currency, archived)
-import_batch(id, account_id, source[file|api], file_name, file_hash, imported_at, instance_id)
+import_batch(id, account_id, source[file|api], file_name, file_hash, imported_at, instance_id, start_date)
 txn(                        -- table is named txn: TRANSACTION is an SQL keyword
   id, account_id, import_batch_id,
   booking_date, value_date, amount_minor, currency,
@@ -94,7 +94,7 @@ merchant_memory(merchant PK, category_id, hits, updated_at)
 budget(id, category_id, amount_minor, valid_from, version, ...)   -- UNIQUE(category_id, valid_from)
 bank_connection(id, bank_name, bank_country, auth_state, session_id, valid_until, ...)   -- one consent
 bank_account(id, connection_id, identification_hash, uid, name, iban_masked, is_card, currency,
-             account_id NULL UNIQUE, last_synced_at, next_sync_at, last_error)
+             account_id NULL UNIQUE, last_synced_at, next_sync_at, last_error, start_date)
 ```
 
 ## 5. Categorisation design
@@ -155,7 +155,8 @@ There's a default seed that I can edit. It includes PT-specific examples, and an
 ## 6. Import and deduplication
 
 - Each importer has the signature `fn parse(bytes, account) -> Result<Vec<RawTransaction>>`.
-- `file_hash` on `import_batch` warns when the exact same file is imported twice.
+- `file_hash` on `import_batch` warns when the exact same file is imported twice. An import that starts on an earlier day than the previous ones isn't the same: it goes ahead.
+- **Start date:** every import asks from which day on (empty = everything); rows booked earlier are left out and counted. It works on whole days, which the fingerprints rely on.
 - `fingerprint = sha256(account_id, booking_date, amount_minor, description_key, occurrence_index)`. `description_key` is the raw description with whitespace collapsed and uppercased. It is deliberately **not** the categorisation `description_norm`: that normalisation will keep changing, and if the fingerprint depended on it, dedup would break. `occurrence_index` tells apart genuinely identical transactions on the same day, such as two coffees with the same price.
 - Insert with `ON CONFLICT (fingerprint) DO NOTHING`. This makes import **idempotent**: re-importing an overlapping date range is safe, and later the same rule applies to API sync.
 - The raw row is kept, so it can be re-parsed or re-normalised later.
@@ -215,7 +216,7 @@ Next step: get one sample export (CSV/XLSX) from each bank, anonymised, and writ
 - **Connecting:** the app asks Enable Banking for a consent (up to 180 days, less if the bank's maximum is lower) and opens the bank's page. The bank sends the browser to the redirect address with a code; I paste that address into the app. Nothing listens there, so any registered address works and no local web server or certificate is needed. A random `state` stored on the connection ties the answer to the attempt.
 - **Renewing:** a new consent gives new session and account ids. Bank accounts are recognised by `identification_hash`, which is stable, so links survive.
 - **Schedule:** the UI asks the backend at startup and every 15 minutes; the backend syncs only accounts that are due: 6 hours after the last attempt, or 1 hour after a failure (6 if the bank's daily limit was hit). Taking an account is one conditional UPDATE of `next_sync_at`, so instances sharing a database don't sync the same account twice. "Sync now" ignores the schedule.
-- **Range:** the first sync takes all the history the bank gives; later ones start 10 days before the last success, for transactions booked late. Only booked transactions are stored; pending ones still change.
+- **Range:** the first sync takes all the history the bank gives; later ones start 10 days before the last success, for transactions booked late. Linking an account asks for a start date (empty = everything) before anything is fetched; no sync goes back past it. Changing it to an earlier day fetches again from there; to a later one deletes nothing. Only booked transactions are stored; pending ones still change.
 - **Bank failures:** novobanco sometimes answers "Service unavailable" and works seconds later, so a failed page is retried up to 3 times (after 2, 8 and 20 s) before the account counts as failed.
 - **Dedup:** fingerprints (§6) work within a source. Between files and the API the texts differ, so new rows are also matched by date and amount, by count, against stored rows that came from the other source. This applies to file imports too. *Limit:* if the bank reports a different booking date in its export and in its API, the transaction appears twice.
 - **Not done:** balances; syncing while the app is closed (use `pf bank sync --due` in a scheduled task); banks outside Portugal in the UI (the CLI has `--country`).

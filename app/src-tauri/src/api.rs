@@ -120,13 +120,14 @@ pub async fn import_file(store: &Store, instance_id: Uuid, req: dto::ImportReque
             account: &account,
             file: Path::new(&req.path),
             format: &format,
+            start_date: req.start_date,
             dry_run: req.dry_run,
             force: req.force,
         },
     )
     .await?;
     Ok(match report {
-        ImportReport::DryRun { transactions, warnings } => dto::ImportResult::DryRun {
+        ImportReport::DryRun { transactions, before_start, warnings } => dto::ImportResult::DryRun {
             rows: transactions
                 .into_iter()
                 .map(|t| dto::ParsedRow {
@@ -138,15 +139,17 @@ pub async fn import_file(store: &Store, instance_id: Uuid, req: dto::ImportReque
                     description: t.description,
                 })
                 .collect(),
+            before_start,
             warnings,
         },
         ImportReport::AlreadyImported(batch) => dto::ImportResult::AlreadyImported {
             imported_at: batch.imported_at.format("%Y-%m-%d %H:%M UTC").to_string(),
             inserted: batch.inserted_count,
         },
-        ImportReport::Imported { outcome, warnings, categorised } => dto::ImportResult::Imported {
+        ImportReport::Imported { outcome, before_start, warnings, categorised } => dto::ImportResult::Imported {
             inserted: outcome.inserted,
             duplicates: outcome.duplicates(),
+            before_start,
             warnings,
             summary: categorised.map(summary),
         },
@@ -526,6 +529,7 @@ pub async fn bank_status(store: &Store, config: &AppConfig) -> Result<dto::BankS
                     shared: a.uid.is_some(),
                     last_synced_at: a.last_synced_at.map(|t| t.with_timezone(&Local).naive_local()),
                     last_error: a.last_error,
+                    start_date: a.start_date,
                 })
                 .collect(),
         })
@@ -567,7 +571,7 @@ pub async fn finish_bank_connection(store: &Store, config: &AppConfig, address: 
 }
 
 pub async fn link_bank_account(store: &Store, request: dto::LinkBankAccount) -> Result<()> {
-    Ok(store.link_bank_account(request.bank_account_id, request.account_id).await?)
+    Ok(store.link_bank_account(request.bank_account_id, request.account_id, request.start_date).await?)
 }
 
 /// `false` if the consent couldn't be ended at the bank.

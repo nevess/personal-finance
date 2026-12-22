@@ -66,6 +66,8 @@ pub struct NewImport {
     pub file_hash: Option<String>,
     pub instance_id: Uuid,
     pub currency: String,
+    /// Earlier transactions were left out of `rows`. `None`: nothing was.
+    pub start_date: Option<NaiveDate>,
     /// Each transaction with its fingerprint.
     pub rows: Vec<(RawTransaction, String)>,
 }
@@ -266,8 +268,18 @@ impl Store {
         Ok(found)
     }
 
-    pub async fn find_batch_by_hash(&self, account_id: Uuid, file_hash: &str) -> Result<Option<ImportBatchRecord>> {
+    pub async fn find_batch_by_hash(
+        &self,
+        account_id: Uuid,
+        file_hash: &str,
+        start_date: Option<NaiveDate>,
+    ) -> Result<Option<ImportBatchRecord>> {
+        let mut covers = sea_orm::Condition::any().add(import_batch::Column::StartDate.is_null());
+        if let Some(start_date) = start_date {
+            covers = covers.add(import_batch::Column::StartDate.lte(start_date));
+        }
         Ok(import_batch::Entity::find()
+            .filter(covers)
             .filter(import_batch::Column::AccountId.eq(account_id))
             .filter(import_batch::Column::FileHash.eq(file_hash))
             .order_by_desc(import_batch::Column::ImportedAt)
@@ -300,6 +312,7 @@ impl Store {
             row_count: Set(i32::try_from(total).unwrap_or(i32::MAX)),
             inserted_count: Set(0),
             imported_at: Set(now),
+            start_date: Set(import.start_date),
         })
         .exec_without_returning(&db_tx)
         .await?;

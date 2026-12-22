@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use chrono::{Duration, Utc};
+use chrono::{Duration, NaiveDate, Utc};
 use pf_domain::AccountType;
 use pf_openbanking::BankId;
 use pf_service::bank::{self, Client};
@@ -158,7 +158,7 @@ impl Setup {
         let bank = BankId { name: "Banco Teste".into(), country: "PT".into() };
         bank::start_connection(&s.store, &s.client, &s.settings, &bank).await.unwrap();
         let connection = s.finish().await;
-        s.store.link_bank_account(connection.accounts[0].id, Some(s.account.id)).await.unwrap();
+        s.store.link_bank_account(connection.accounts[0].id, Some(s.account.id), None).await.unwrap();
         s
     }
 
@@ -229,6 +229,102 @@ async fn connects_links_and_syncs() {
     assert_eq!(s.stored().await, 3);
 }
 
+fn day(text: &str) -> NaiveDate {
+    text.parse().unwrap()
+}
+
+#[tokio::test]
+async fn syncs_from_the_chosen_day() {
+    let s = Setup::connected().await;
+    let id = s.connection().await.accounts[0].id;
+    let start = async |date: Option<NaiveDate>| {
+        s.store.link_bank_account(id, Some(s.account.id), date).await.unwrap();
+    };
+    let last_synced = async || s.connection().await.accounts[0].last_synced_at;
+    let rows = [
+        debit("2026-11-30", "3.00", "OLDER"),
+        debit("2026-12-10", "4.00", "OLD"),
+        debit("2026-12-15", "5.00", "FIRST DAY"),
+    ];
+    let longest = "GET /accounts/uid-1/transactions?strategy=longest";
+
+    // The bank is asked for that day on; anything earlier it sends is ignored.
+    start(Some(day("2026-12-15"))).await;
+    s.reply(200, page(&rows, None));
+    assert_eq!(s.sync(false).await.inserted(), 1);
+    assert_eq!(s.fetches()[0], "GET /accounts/uid-1/transactions?date_from=2026-12-15");
+
+    // The days fetched again never reach back past it.
+    let recent = Utc::now().date_naive() - Duration::days(2);
+    start(Some(recent)).await;
+    assert!(last_synced().await.is_some(), "a later day needs no full sync");
+    s.reply(200, page(&rows, None));
+    assert_eq!(s.sync(true).await.inserted(), 0);
+    assert_eq!(s.fetches()[1], format!("GET /accounts/uid-1/transactions?date_from={recent}"));
+    assert_eq!(s.stored().await, 1, "what is stored stays");
+
+    // An earlier day is due at once, and brings what was left out.
+    start(Some(day("2026-12-01"))).await;
+    s.reply(200, page(&rows, None));
+    assert_eq!(s.sync(false).await.inserted(), 1);
+    assert_eq!(s.fetches()[2], "GET /accounts/uid-1/transactions?date_from=2026-12-01");
+    start(None).await;
+    s.reply(200, page(&rows, None));
+    assert_eq!(s.sync(false).await.inserted(), 1);
+    assert_eq!(s.fetches()[3], longest);
+
+    // A sync that ran for another start day doesn't count.
+    start(Some(day("2026-12-01"))).await;
+    start(None).await;
+    s.store.bank_sync_succeeded(id, s.account.id, Some(day("2026-12-01")), Utc::now()).await.unwrap();
+    assert_eq!(last_synced().await, None);
+
+    // Unlinking forgets the day.
+    start(Some(day("2026-12-01"))).await;
+    s.store.link_bank_account(id, None, Some(day("2026-12-01"))).await.unwrap();
+    assert_eq!(s.connection().await.accounts[0].start_date, None);
+}
+
+#[tokio::test]
+async fn renewing_keeps_the_start_day() {
+    let s = Setup::connected().await;
+    let connection = s.connection().await;
+    let start = Some(day("2026-12-15"));
+    s.store.link_bank_account(connection.accounts[0].id, Some(s.account.id), start).await.unwrap();
+    bank::renew_connection(&s.store, &s.client, &s.settings, connection.id).await.unwrap();
+    assert_eq!(s.finish().await.accounts[0].start_date, start);
+}
+
+#[tokio::test]
+async fn imports_a_file_from_the_chosen_day() {
+    let s = Setup::new().await;
+    let csv = "Data;Descricao;Valor\n30-11-2026;OLD;-3,00\n01-12-2026;CAFE;-5,00\n02-12-2026;RENDA;-400,00\n";
+    let file = s.dir.path().join("x.csv");
+    std::fs::write(&file, csv).unwrap();
+    let format_file = s.dir.path().join("x.toml");
+    std::fs::write(&format_file, SIGNED_FORMAT).unwrap();
+    let format = load_format(format_file.to_str().unwrap()).unwrap();
+    let import = |start_date, dry_run| {
+        let request =
+            ImportRequest { account: &s.account, file: &file, format: &format, start_date, dry_run, force: false };
+        import_file(&s.store, Uuid::nil(), request)
+    };
+    let first = Some(day("2026-12-01"));
+
+    let ImportReport::DryRun { transactions, before_start, .. } = import(first, true).await.unwrap() else { panic!() };
+    assert_eq!((transactions.len(), before_start), (2, 1), "the start day itself is included");
+    let ImportReport::Imported { outcome, before_start, .. } = import(first, false).await.unwrap() else { panic!() };
+    assert_eq!((outcome.total, outcome.inserted, before_start), (2, 2, 1));
+
+    // Nothing new from the same day or a later one, but there is from before it.
+    for start in [first, Some(day("2026-12-02"))] {
+        assert!(matches!(import(start, false).await.unwrap(), ImportReport::AlreadyImported(_)));
+    }
+    let ImportReport::Imported { outcome, .. } = import(None, false).await.unwrap() else { panic!() };
+    assert_eq!((outcome.total, outcome.inserted), (3, 1));
+    assert!(matches!(import(first, false).await.unwrap(), ImportReport::AlreadyImported(_)));
+}
+
 #[tokio::test]
 async fn files_and_sync_do_not_duplicate_each_other() {
     let s = Setup::connected().await;
@@ -244,7 +340,14 @@ async fn files_and_sync_do_not_duplicate_each_other() {
         import_file(
             &s.store,
             Uuid::nil(),
-            ImportRequest { account: &s.account, file: &file, format: &format, dry_run: false, force },
+            ImportRequest {
+                account: &s.account,
+                file: &file,
+                format: &format,
+                start_date: None,
+                dry_run: false,
+                force,
+            },
         )
     };
     let ImportReport::Imported { outcome, .. } = import(false).await.unwrap() else { panic!() };
@@ -283,7 +386,14 @@ async fn importing_a_file_after_syncing_adds_nothing() {
     assert_eq!(s.sync(false).await.inserted(), 1);
 
     let format = load_format(format_file.to_str().unwrap()).unwrap();
-    let request = ImportRequest { account: &s.account, file: &file, format: &format, dry_run: false, force: false };
+    let request = ImportRequest {
+        account: &s.account,
+        file: &file,
+        format: &format,
+        start_date: None,
+        dry_run: false,
+        force: false,
+    };
     let ImportReport::Imported { outcome, .. } = import_file(&s.store, Uuid::nil(), request).await.unwrap() else {
         panic!()
     };
@@ -387,7 +497,7 @@ async fn refuses_wrong_answers_and_links() {
         })
         .await
         .unwrap();
-    assert!(s.store.link_bank_account(connection.accounts[0].id, Some(dollars.id)).await.is_err());
+    assert!(s.store.link_bank_account(connection.accounts[0].id, Some(dollars.id), None).await.is_err());
 
     assert!(bank::disconnect(&s.store, Some(&s.client), connection.id).await.unwrap());
     assert!(bank::connections(&s.store).await.unwrap().is_empty());
@@ -426,7 +536,14 @@ async fn clearing_removes_only_imported_data() {
     let format = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/formats/generic-pt-debit-credit.toml");
     let format = load_format(format.to_str().unwrap()).unwrap();
     let import = || {
-        let request = ImportRequest { account: &s.account, file: &file, format: &format, dry_run: false, force: false };
+        let request = ImportRequest {
+            account: &s.account,
+            file: &file,
+            format: &format,
+            start_date: None,
+            dry_run: false,
+            force: false,
+        };
         import_file(&s.store, Uuid::nil(), request)
     };
     import().await.unwrap();
@@ -520,7 +637,14 @@ async fn the_log_explains_problems_without_private_data() {
     std::fs::write(&file, "Data;Descricao;Valor\n01-12-2026;LOJA SECRETA;43210,9x\n").unwrap();
     std::fs::write(&format_file, SIGNED_FORMAT).unwrap();
     let format = load_format(format_file.to_str().unwrap()).unwrap();
-    let request = ImportRequest { account: &s.account, file: &file, format: &format, dry_run: false, force: false };
+    let request = ImportRequest {
+        account: &s.account,
+        file: &file,
+        format: &format,
+        start_date: None,
+        dry_run: false,
+        force: false,
+    };
     let error = import_file(&s.store, Uuid::nil(), request).await.unwrap_err();
     assert!(format!("{error:#}").contains("43210"), "the user does see the value");
     pf_service::logging::log_error(&error);
