@@ -164,7 +164,10 @@ strings! {
     /// {n} {in} {out}
     tx_count,
     // Import
-    import_title, import_sub, field_account, field_format, field_file, choose_file, drop_hint, preview, import_button,
+    import_title, import_sub, field_account, field_format, field_file, choose_file, drop_hint, preview, import_button, past_imports, no_imports, col_source,
+    /// {inserted} {rows}
+    import_counts,
+    date_placeholder, pick_date,
     working, need_account, need_file,
     /// {inserted} {duplicates}
     imported_toast,

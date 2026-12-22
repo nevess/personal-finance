@@ -496,6 +496,20 @@ pub struct BankSyncResult {
     pub skipped: usize,
 }
 
+/// One line of the import history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PastImport {
+    /// Local time.
+    pub imported_at: NaiveDateTime,
+    pub account: String,
+    /// file, api (a bank sync).
+    pub source: String,
+    pub file_name: Option<String>,
+    /// Transactions it contained, and how many of them were new.
+    pub rows: i32,
+    pub inserted: i32,
+}
+
 /// What clearing the imported data would delete.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportedData {

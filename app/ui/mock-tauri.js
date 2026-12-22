@@ -138,6 +138,11 @@
     disconnect_bank: ({ id }) => { bank.connections = bank.connections.filter((c) => c.id !== id); return true; },
     sync_banks: ({ force }) => ({ accounts: force ? 1 : 0, failed: 0, inserted: 0, skipped: 0 }),
     open_link: () => null,
+    list_imports: () => [
+      { imported_at: "2026-12-21T08:15:00", account: "Novo Banco - Ordem", source: "api", file_name: null, rows: 3, inserted: 3 },
+      { imported_at: "2026-12-19T21:40:00", account: "Banco Best - Ordem", source: "file", file_name: "Movimentos_Conta_2026-12.xls", rows: 42, inserted: 4 },
+      { imported_at: "2026-12-01T19:02:00", account: "Novo Banco - Ordem", source: "file", file_name: "novobanco.xls", rows: 58, inserted: 58 },
+    ],
     app_info: () => ({ version: "0.1.0", database: "mock", backend: "Mock", instance_id: uuid(9), error: null }),
     list_accounts: () => accounts.map((a) => ({ ...a, transactions: txs.filter((t) => t.account_id === a.id).length })),
     update_account: ({ request }) => {

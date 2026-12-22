@@ -21,6 +21,9 @@ use pf_storage::{
 };
 use uuid::Uuid;
 
+/// How many past imports the history shows.
+const IMPORT_HISTORY: u64 = 50;
+
 /// Upper bound on rows sent to the UI in one list.
 const MAX_ROWS: u64 = 2_000;
 
@@ -517,6 +520,24 @@ pub async fn sync_banks(store: &Store, config: &AppConfig, force: bool) -> Resul
         inserted: report.inserted(),
         skipped: synced().map(|s| s.skipped).sum(),
     })
+}
+
+/// The latest imports, newest first.
+pub async fn list_imports(store: &Store) -> Result<Vec<dto::PastImport>> {
+    let names: HashMap<Uuid, String> = store.list_accounts().await?.into_iter().map(|a| (a.id, a.name)).collect();
+    Ok(store
+        .list_imports(IMPORT_HISTORY)
+        .await?
+        .into_iter()
+        .map(|i| dto::PastImport {
+            imported_at: i.imported_at.with_timezone(&Local).naive_local(),
+            account: names.get(&i.account_id).cloned().unwrap_or_default(),
+            source: i.source.to_string(),
+            file_name: i.file_name,
+            rows: i.row_count,
+            inserted: i.inserted_count,
+        })
+        .collect())
 }
 
 pub async fn imported_data(store: &Store) -> Result<dto::ImportedData> {

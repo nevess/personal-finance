@@ -83,6 +83,7 @@ pub fn run() {
             commands::clear_imported_data,
             commands::open_log_folder,
             commands::open_link,
+            commands::list_imports,
             commands::ui_crashed,
         ])
         .run(tauri::generate_context!())

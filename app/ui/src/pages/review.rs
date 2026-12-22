@@ -2,6 +2,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use pf_api::TxQuery;
 
+use crate::components::Loading;
 use crate::components::{Sort, TxTable};
 use crate::i18n::fill;
 use crate::{AppCtx, Page, tauri};
@@ -47,7 +48,7 @@ pub fn ReviewPage() -> impl IntoView {
             </button>
         </header>
         {move || match rows.get() {
-            None => view! { <p class="muted">{t.loading}</p> }.into_any(),
+            None => view! { <Loading /> }.into_any(),
             Some(Err(e)) => view! { <p class="error-text">{e}</p> }.into_any(),
             Some(Ok(list)) if list.is_empty() && any.get().and_then(Result::ok).is_some_and(|l| l.is_empty()) => {
                 view! {

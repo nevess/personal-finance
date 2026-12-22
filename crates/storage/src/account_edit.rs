@@ -1,14 +1,17 @@
-//! Changing and deleting accounts.
+//! Changing and deleting accounts, and what was imported into them.
 
 use std::collections::HashMap;
 
-use chrono::Utc;
-use pf_domain::AccountType;
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QuerySelect};
+use chrono::{DateTime, Utc};
+use pf_domain::{AccountType, ImportSource};
+use sea_orm::{
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, Condition, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect,
+};
 use uuid::Uuid;
 
 use crate::entities::{account, bank_account, import_batch, rule, txn};
-use crate::store::{AccountRecord, Result, Store, StoreError};
+use crate::store::{AccountRecord, Result, Store, StoreError, parse_column};
 
 /// What can change on an account. Its currency can't: its transactions are in it.
 #[derive(Debug, Clone)]
@@ -18,7 +21,46 @@ pub struct AccountUpdate {
     pub account_type: AccountType,
 }
 
+/// One import, for the history: a file, or a bank sync that brought something.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PastImport {
+    pub account_id: Uuid,
+    pub source: ImportSource,
+    pub file_name: Option<String>,
+    /// Transactions it contained, and how many of them were new.
+    pub row_count: i32,
+    pub inserted_count: i32,
+    pub imported_at: DateTime<Utc>,
+}
+
 impl Store {
+    /// The latest imports, newest first. Bank syncs that found nothing new
+    /// are left out: there is one every few hours.
+    pub async fn list_imports(&self, limit: u64) -> Result<Vec<PastImport>> {
+        import_batch::Entity::find()
+            .filter(
+                Condition::any()
+                    .add(import_batch::Column::Source.eq(ImportSource::File.as_str()))
+                    .add(import_batch::Column::InsertedCount.gt(0)),
+            )
+            .order_by_desc(import_batch::Column::ImportedAt)
+            .limit(limit)
+            .all(&self.db)
+            .await?
+            .into_iter()
+            .map(|b| {
+                Ok(PastImport {
+                    account_id: b.account_id,
+                    source: parse_column(&b.source)?,
+                    file_name: b.file_name,
+                    row_count: b.row_count,
+                    inserted_count: b.inserted_count,
+                    imported_at: b.imported_at,
+                })
+            })
+            .collect()
+    }
+
     /// How many transactions each account has (accounts with none are absent).
     pub async fn account_transaction_counts(&self) -> Result<HashMap<Uuid, u64>> {
         let rows: Vec<(Uuid, i64)> = txn::Entity::find()

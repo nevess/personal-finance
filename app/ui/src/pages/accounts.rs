@@ -2,6 +2,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use pf_api::{Account, AccountUpdate, NewAccount};
 
+use crate::components::Loading;
 use crate::i18n::fill;
 use crate::{AppCtx, tauri};
 
@@ -42,7 +43,7 @@ pub fn AccountsPage() -> impl IntoView {
         </header>
         <section class="card">
             {move || match ctx.accounts.get() {
-                None => view! { <p class="muted">{t.loading}</p> }.into_any(),
+                None => view! { <Loading /> }.into_any(),
                 Some(Err(e)) => view! { <p class="error-text">{e}</p> }.into_any(),
                 Some(Ok(list)) if list.is_empty() => view! { <p class="muted">{t.no_accounts}</p> }.into_any(),
                 Some(Ok(list)) => {

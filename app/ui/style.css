@@ -160,6 +160,25 @@ input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px s
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
 .filters.tight { margin: 0; flex-wrap: nowrap; white-space: nowrap; }
 .filters input[type="search"] { min-width: 240px; }
+/* Loading placeholder: fades in only if the wait is noticeable. */
+.skeleton { display: flex; flex-direction: column; gap: 10px; padding: 6px 0; opacity: 0; animation: skeleton-in 200ms 250ms forwards; }
+.skeleton-line {
+  height: 12px; border-radius: 6px;
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--line) 50%, var(--surface-2) 75%) 0 0 / 200% 100%;
+  animation: skeleton-shine 1.4s linear infinite;
+}
+@keyframes skeleton-in { to { opacity: 1; } }
+@keyframes skeleton-shine { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton-line { animation: none; } }
+
+/* A typed date with a calendar button; the browser's own date field stays out of sight. */
+.date-input { position: relative; display: inline-flex; align-items: center; }
+.date-input input[type="text"] { width: 136px; padding-right: 32px; font-variant-numeric: tabular-nums; }
+.date-input.invalid input[type="text"] { border-color: var(--error); }
+.date-input .calendar { position: absolute; right: 2px; padding: 4px 6px; line-height: 0; color: var(--ink-2); }
+.date-input .native-date {
+  position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none;
+}
 .filter-category, .filter-dates { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
 .buttons.more { justify-content: center; }
 button.sort { display: inline-flex; align-items: center; gap: 4px; font-size: inherit; }

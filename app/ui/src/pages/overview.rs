@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use super::budgets::{current_month, status_parts};
 use super::report::default_from;
+use crate::components::Loading;
 use crate::components::amount_view;
 use crate::i18n::{Strings, fill};
 use crate::{AppCtx, Page, TxPreset, tauri};
@@ -104,14 +105,14 @@ pub fn OverviewPage() -> impl IntoView {
                 <div class="overview-grid">
                     <section class="card">
                         {move || match budgets.get() {
-                            None => view! { <p class="muted">{t.loading}</p> }.into_any(),
+                            None => view! { <Loading /> }.into_any(),
                             Some(Err(e)) => view! { <p class="error-text">{e}</p> }.into_any(),
                             Some(Ok(b)) => budgets_view(ctx, t, b).into_any(),
                         }}
                     </section>
                     <section class="card">
                         {move || match report.get() {
-                            None => view! { <p class="muted">{t.loading}</p> }.into_any(),
+                            None => view! { <Loading /> }.into_any(),
                             Some(Err(e)) => view! { <p class="error-text">{e}</p> }.into_any(),
                             Some(Ok(r)) => top_view(ctx, t, r).into_any(),
                         }}
@@ -119,7 +120,7 @@ pub fn OverviewPage() -> impl IntoView {
                 </div>
                 <section class="card">
                     {move || match recent.get() {
-                        None => view! { <p class="muted">{t.loading}</p> }.into_any(),
+                        None => view! { <Loading /> }.into_any(),
                         Some(Err(e)) => view! { <p class="error-text">{e}</p> }.into_any(),
                         Some(Ok(list)) => recent_view(ctx, t, list).into_any(),
                     }}

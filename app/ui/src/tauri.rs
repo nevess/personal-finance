@@ -162,6 +162,9 @@ pub async fn sync_banks(force: bool) -> Result<BankSyncResult, String> {
 pub async fn imported_data() -> Result<ImportedData, String> {
     call0("imported_data").await
 }
+pub async fn list_imports() -> Result<Vec<PastImport>, String> {
+    call0("list_imports").await
+}
 pub async fn open_link(url: String) -> Result<(), String> {
     call("open_link", Some(("url", &url))).await
 }

@@ -285,6 +285,12 @@ async fn editing_rules_and_accounts() {
         .unwrap();
     api::categorise_all(&store).await.unwrap();
 
+    // The import history names the account and counts what was new.
+    let history = api::list_imports(&store).await.unwrap();
+    assert_eq!(history.len(), 1);
+    let past = &history[0];
+    assert_eq!((past.account.as_str(), past.source.as_str(), past.rows, past.inserted), ("Conta", "file", 2, 2));
+
     // Accounts: rename, change institution and type; names stay unique.
     let update = |id, name: &str| dto::AccountUpdate {
         id,

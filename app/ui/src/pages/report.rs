@@ -5,6 +5,7 @@ use pf_api::{Report, ReportQuery};
 use uuid::Uuid;
 
 use crate::chart::{Series, StackedBars};
+use crate::components::Loading;
 use crate::i18n::{Strings, fill};
 use crate::{AppCtx, TxPreset, tauri};
 
@@ -103,7 +104,7 @@ pub fn ReportPage() -> impl IntoView {
             </div>
         </header>
         {move || match report.get() {
-            None => view! { <p class="muted">{t.loading}</p> }.into_any(),
+            None => view! { <Loading /> }.into_any(),
             Some(Err(e)) => view! { <p class="error-text">{e}</p> }.into_any(),
             Some(Ok(r)) => report_view(ctx, t, r).into_any(),
         }}

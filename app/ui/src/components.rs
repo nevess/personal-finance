@@ -2,15 +2,110 @@
 
 use std::sync::Arc;
 
+use chrono::{Datelike, NaiveDate};
 use leptos::html::Input;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use pf_api::{SetCategory, Transaction};
 use uuid::Uuid;
+use wasm_bindgen::JsCast;
 
 use crate::i18n::{Strings, fill};
 use crate::picker::CategoryPicker;
 use crate::{AppCtx, Undo, tauri};
+
+/// Stands in for content on its way: a few grey lines of about its shape, so
+/// the page doesn't jump when it arrives. Quick loads never show it.
+#[component]
+pub fn Loading() -> impl IntoView {
+    let t = expect_context::<AppCtx>().t();
+    view! {
+        <div class="skeleton" role="status" aria-label=t.loading>
+            {[92, 78, 85]
+                .into_iter()
+                .map(|width| view! { <span class="skeleton-line" style=format!("width:{width}%")></span> })
+                .collect_view()}
+        </div>
+    }
+}
+
+/// Reads a date as people type it: the app's own format first, then a few
+/// close relatives. Two-digit years are this century's.
+pub fn parse_date(text: &str, format: &str) -> Option<NaiveDate> {
+    let text = text.trim().replace(['.', '-', ' '], "/");
+    let short = format.replace("%Y", "%y");
+    [format, "%Y/%m/%d", short.as_str()]
+        .into_iter()
+        .filter_map(|f| NaiveDate::parse_from_str(&text, f).ok())
+        // "%Y" also reads "26" as the year 26.
+        .find(|date| (1900..=2200).contains(&date.year()))
+}
+
+/// A date typed the way the app prints it, with the calendar one button
+/// away. `value` holds "YYYY-MM-DD", or nothing.
+#[component]
+pub fn DateInput(value: RwSignal<String>, #[prop(into)] label: String) -> impl IntoView {
+    let t = expect_context::<AppCtx>().t();
+    let calendar = NodeRef::<Input>::new();
+    let invalid = RwSignal::new(false);
+    let shown = move || {
+        NaiveDate::parse_from_str(&value.get(), "%Y-%m-%d")
+            .map(|date| date.format(t.format.date).to_string())
+            .unwrap_or_default()
+    };
+    let typed = move |text: String| {
+        if text.trim().is_empty() {
+            invalid.set(false);
+            value.set(String::new());
+        } else if let Some(date) = parse_date(&text, t.format.date) {
+            invalid.set(false);
+            value.set(date.format("%Y-%m-%d").to_string());
+        } else {
+            invalid.set(true);
+        }
+    };
+    let open_calendar = move |_| {
+        let Some(input) = calendar.get_untracked() else { return };
+        let show =
+            js_sys::Reflect::get(&input, &"showPicker".into()).ok().and_then(|f| f.dyn_into::<js_sys::Function>().ok());
+        if let Some(show) = show {
+            let _ = show.call0(&input);
+        }
+    };
+    view! {
+        <span class="date-input" class:invalid=move || invalid.get()>
+            <input
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                aria-label=label
+                aria-invalid=move || invalid.get().to_string()
+                placeholder=t.date_placeholder
+                prop:value=shown
+                on:change=move |ev| typed(event_target_value(&ev))
+            />
+            <button type="button" class="ghost calendar" title=t.pick_date aria-label=t.pick_date on:click=open_calendar>
+                <svg class="icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <rect x="2" y="3" width="12" height="11" rx="1.5" />
+                    <path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" />
+                </svg>
+            </button>
+            // The browser's own calendar, opened by the button; never shown as a field.
+            <input
+                type="date"
+                class="native-date"
+                tabindex="-1"
+                aria-hidden="true"
+                node_ref=calendar
+                prop:value=move || value.get()
+                on:change=move |ev| {
+                    invalid.set(false);
+                    value.set(event_target_value(&ev));
+                }
+            />
+        </span>
+    }
+}
 
 /// Account picker. Empty option only when `placeholder` is given.
 #[component]
@@ -286,8 +381,6 @@ pub fn TxTable(rows: Vec<Transaction>, sort: RwSignal<Sort>) -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
-
     use super::*;
 
     fn tx(day: u32, amount: i64, merchant: Option<&str>, category: Option<&str>) -> Transaction {
@@ -305,6 +398,19 @@ mod tests {
             category: category.map(Into::into),
             source: "none".into(),
         }
+    }
+
+    #[test]
+    fn dates_as_typed() {
+        let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d);
+        let read = |text| parse_date(text, "%d/%m/%Y");
+        assert_eq!(read("21/12/2026"), day(2026, 12, 21));
+        assert_eq!(read(" 1/2/2026 "), day(2026, 2, 1));
+        assert_eq!(read("21-12-2026"), day(2026, 12, 21));
+        assert_eq!(read("21.12.26"), day(2026, 12, 21), "two-digit year");
+        assert_eq!(read("2026-12-21"), day(2026, 12, 21), "as the bank files write it");
+        assert_eq!(read("31/02/2026"), None);
+        assert_eq!(read("tomorrow"), None);
     }
 
     #[test]

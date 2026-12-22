@@ -6,6 +6,7 @@ use pf_api::{BankAccount, BankConnection, BankSettings, ConnectBank, LinkBankAcc
 use uuid::Uuid;
 
 use crate::components::AccountSelect;
+use crate::components::Loading;
 use crate::i18n::fill;
 use crate::{AppCtx, sync_banks, tauri};
 
@@ -39,7 +40,7 @@ pub fn BankPage() -> impl IntoView {
             </button>
         </header>
         {move || match ctx.bank.get() {
-            None => view! { <p class="muted">{t.loading}</p> }.into_any(),
+            None => view! { <Loading /> }.into_any(),
             Some(Err(e)) => view! { <p class="error-text">{e}</p> }.into_any(),
             Some(Ok(status)) => {
                 status
@@ -310,7 +311,7 @@ fn ConnectCard(consent: RwSignal<Option<String>>) -> impl IntoView {
             <h2>{t.bank_connect_title}</h2>
             <p class="muted">{t.bank_connect_text}</p>
             {move || match banks.get() {
-                None => view! { <p class="muted">{t.loading}</p> }.into_any(),
+                None => view! { <Loading /> }.into_any(),
                 Some(Err(e)) => view! { <p class="error-text">{e}</p> }.into_any(),
                 Some(Ok(list)) => {
                     view! {

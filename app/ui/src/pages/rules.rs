@@ -6,6 +6,7 @@ use leptos::task::spawn_local;
 use pf_api::{EnableRule, RuleDraft, RulePreview, RuleUpdate, parse_amount_input};
 use uuid::Uuid;
 
+use crate::components::Loading;
 use crate::components::{AccountSelect, amount_view};
 use crate::i18n::{Strings, fill};
 use crate::picker::CategoryPicker;
@@ -368,7 +369,7 @@ pub fn RulesPage() -> impl IntoView {
                 </label>
             </div>
             {move || match rules.get() {
-                None => view! { <p class="muted">{t.loading}</p> }.into_any(),
+                None => view! { <Loading /> }.into_any(),
                 Some(Err(e)) => view! { <p class="error-text">{e}</p> }.into_any(),
                 Some(Ok(list)) => {
                     let list: Vec<_> = list.into_iter().filter(|r| show_builtin.get() || !r.builtin).collect();

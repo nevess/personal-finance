@@ -3,7 +3,7 @@ use leptos::task::spawn_local;
 use pf_api::{ImportRequest, ImportResult};
 use uuid::Uuid;
 
-use crate::components::{AccountSelect, amount_view};
+use crate::components::{AccountSelect, Loading, amount_view};
 use crate::i18n::{Strings, fill};
 use crate::{AppCtx, tauri};
 
@@ -32,6 +32,11 @@ pub fn ImportPage() -> impl IntoView {
         path.set(dropped);
         result.set(None);
     }));
+
+    let history = LocalResource::new(move || {
+        ctx.data_version.track();
+        tauri::list_imports()
+    });
 
     let pick = move |_| {
         spawn_local(async move {
@@ -138,6 +143,54 @@ pub fn ImportPage() -> impl IntoView {
             </div>
         </section>
         {move || result.get().map(|r| result_view(t, r, move || run(false, true)))}
+        <section class="card">
+            <h2>{t.past_imports}</h2>
+            {move || match history.get() {
+                None => view! { <Loading /> }.into_any(),
+                Some(Err(e)) => view! { <p class="error-text">{e}</p> }.into_any(),
+                Some(Ok(list)) if list.is_empty() => view! { <p class="muted">{t.no_imports}</p> }.into_any(),
+                Some(Ok(list)) => {
+                    let when = format!("{} %H:%M", t.format.date);
+                    view! {
+                        <table class="data">
+                            <thead>
+                                <tr>
+                                    <th scope="col">{t.col_date}</th>
+                                    <th scope="col">{t.col_account}</th>
+                                    <th scope="col">{t.col_source}</th>
+                                    <th scope="col" class="num">{t.nav_transactions}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {list
+                                    .into_iter()
+                                    .map(|i| {
+                                        // A bank sync has no file to name.
+                                        let source = match i.file_name {
+                                            Some(name) if i.source == "file" => name,
+                                            _ if i.source == "file" => t.field_file.to_owned(),
+                                            _ => t.nav_bank.to_owned(),
+                                        };
+                                        let counts = fill(t.import_counts, &[("inserted", &i.inserted), ("rows", &i.rows)]);
+                                        view! {
+                                            <tr>
+                                                <td class="date">{i.imported_at.format(&when).to_string()}</td>
+                                                <td>{i.account}</td>
+                                                <td class="desc">
+                                                    <div class="desc-main" title=source.clone()>{source.clone()}</div>
+                                                </td>
+                                                <td class="num">{counts}</td>
+                                            </tr>
+                                        }
+                                    })
+                                    .collect_view()}
+                            </tbody>
+                        </table>
+                    }
+                        .into_any()
+                }
+            }}
+        </section>
     }
 }
 

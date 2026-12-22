@@ -6,7 +6,8 @@ use pf_api::TxQuery;
 use uuid::Uuid;
 
 use crate::AppCtx;
-use crate::components::{AccountSelect, Sort, TxTable};
+use crate::components::Loading;
+use crate::components::{AccountSelect, DateInput, Sort, TxTable};
 use crate::i18n::fill;
 use crate::picker::CategoryPicker;
 use crate::tauri;
@@ -116,11 +117,11 @@ pub fn TransactionsPage() -> impl IntoView {
             <div class="filter-dates">
                 <label class="inline">
                     {t.from}
-                    <input type="date" prop:value=move || from.get() on:change=move |ev| from.set(event_target_value(&ev)) />
+                    <DateInput value=from label=t.from />
                 </label>
                 <label class="inline">
                     {t.to}
-                    <input type="date" prop:value=move || to.get() on:change=move |ev| to.set(event_target_value(&ev)) />
+                    <DateInput value=to label=t.to />
                 </label>
             </div>
             <button class="ghost" on:click=clear>
@@ -128,7 +129,7 @@ pub fn TransactionsPage() -> impl IntoView {
             </button>
         </div>
         {move || match rows.get() {
-            None => view! { <p class="muted">{t.loading}</p> }.into_any(),
+            None => view! { <Loading /> }.into_any(),
             Some(Err(e)) => view! { <p class="error-text">{e}</p> }.into_any(),
             Some(Ok(list)) if list.is_empty() => view! { <div class="empty"><p>{t.no_match}</p></div> }.into_any(),
             Some(Ok(list)) => {

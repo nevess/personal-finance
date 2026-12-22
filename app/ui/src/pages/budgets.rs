@@ -6,6 +6,7 @@ use leptos::task::spawn_local;
 use pf_api::{BudgetLine, BudgetQuery, BudgetReport, SetBudget, parse_amount_input};
 use uuid::Uuid;
 
+use crate::components::Loading;
 use crate::i18n::{Strings, fill};
 use crate::picker::CategoryPicker;
 use crate::{AppCtx, TxPreset, tauri};
@@ -149,7 +150,7 @@ pub fn BudgetsPage() -> impl IntoView {
             </div>
         </header>
         {move || match report.get() {
-            None => view! { <p class="muted">{t.loading}</p> }.into_any(),
+            None => view! { <Loading /> }.into_any(),
             Some(Err(e)) => view! { <p class="error-text">{e}</p> }.into_any(),
             Some(Ok(r)) => report_view(t, r, month, new_category, new_amount, amount_input, save).into_any(),
         }}

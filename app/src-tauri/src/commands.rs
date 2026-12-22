@@ -269,6 +269,11 @@ pub async fn open_log_folder(app: tauri::AppHandle, state: State<'_, AppState>) 
     app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| err(e.into()))
 }
 
+#[tauri::command]
+pub async fn list_imports(state: State<'_, AppState>) -> CmdResult<Vec<dto::PastImport>> {
+    api::list_imports(store(&state)?).await.map_err(err)
+}
+
 /// Opens a web page in the browser again: the bank's consent page, when the
 /// first attempt went unnoticed. Web addresses only.
 #[tauri::command]
