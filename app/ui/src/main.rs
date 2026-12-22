@@ -106,6 +106,8 @@ pub struct AppCtx {
     /// The transaction whose category picker takes the focus when its row is
     /// next built: lists are rebuilt after every change.
     pub focus_txn: RwSignal<Option<Uuid>>,
+    /// The rule the Rules page shows first, set by a transaction's "by rule".
+    pub rule_focus: RwSignal<Option<Uuid>>,
     /// Filters the Transactions page starts with, set by links to it.
     pub tx_preset: RwSignal<Option<TxPreset>>,
 }
@@ -150,6 +152,12 @@ impl AppCtx {
     /// built: switching language rebuilds the page.
     pub fn t(&self) -> &'static Strings {
         self.lang.get_untracked().strings()
+    }
+
+    /// Opens the Rules page at this rule.
+    pub fn show_rule(&self, id: Uuid) {
+        self.rule_focus.set(Some(id));
+        self.page.set(Page::Rules);
     }
 
     /// Opens the Transactions page with these filters.
@@ -304,6 +312,7 @@ fn App() -> impl IntoView {
         toast_seq: RwSignal::new(0),
         focus_txn: RwSignal::new(None),
         tx_preset: RwSignal::new(None),
+        rule_focus: RwSignal::new(None),
     };
     provide_context(ctx);
     Effect::new(move || lang.get().apply());

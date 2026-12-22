@@ -277,9 +277,16 @@ pub async fn list_transactions(store: &Store, q: dto::TxQuery) -> Result<Vec<dto
     } else {
         store.list_categories().await?.into_iter().map(|c| (c.id, c.path)).collect()
     };
+    // Whose rule chose each category: the user's own, or one that came with the app.
+    let builtin: HashMap<Uuid, bool> = if rows.iter().any(|t| t.rule_id.is_some()) {
+        store.list_rules().await?.into_iter().map(|r| (r.id, r.builtin)).collect()
+    } else {
+        HashMap::new()
+    };
     Ok(rows
         .into_iter()
         .map(|t| dto::Transaction {
+            rule: t.rule_id.and_then(|id| Some(dto::RuleRef { id, builtin: *builtin.get(&id)? })),
             suggestion: suggestions.get(&t.id).filter(|_| t.category_id.is_none()).and_then(|s| {
                 Some(dto::Suggestion {
                     category_id: s.category_id,

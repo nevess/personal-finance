@@ -218,6 +218,9 @@ table.data tr.confirm-row td { padding: 12px 8px; background: transparent; }
 table.data tr.confirm-row .banner { margin-bottom: 10px; }
 table.data tr.confirm-row input { width: 240px; }
 table.data tr.editing, table.data tbody tr.editing:hover { background: var(--accent-soft); }
+/* The rule a transaction's "by rule" led to. */
+table.data tr.focus, table.data tbody tr.focus:hover { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
+.cat-meta button.link { font-size: inherit; text-decoration: underline dotted; text-underline-offset: 2px; }
 table.data td > input, table.data td > select { width: 100%; min-width: 0; }
 .num, table.data th.num { text-align: right; white-space: nowrap; }
 .date { white-space: nowrap; color: var(--ink-2); }

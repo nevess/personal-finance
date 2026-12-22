@@ -347,9 +347,22 @@ pub fn TxRow(
     };
 
     let source = t.source_label(&tx.source);
-    let status = move || {
-        if saving.get() { t.saving } else { source }
+    // "by rule" leads to the rule that did it.
+    let rule = tx.rule.filter(|_| tx.source == "rule");
+    let status = move || match rule {
+        _ if saving.get() => view! { <span class="source">{t.saving}</span> }.into_any(),
+        Some(rule) => view! {
+            <button class="link source" title=t.see_rule on:click=move |_| ctx.show_rule(rule.id)>
+                {source}
+            </button>
+        }
+        .into_any(),
+        None => view! { <span class="source">{source}</span> }.into_any(),
     };
+    // A rule of the user's already decides this one: the thing to do is
+    // change that rule, not stack another on top. Over a built-in rule, or
+    // none, making one is how the user's choice sticks.
+    let offer_rule = !rule.is_some_and(|r| !r.builtin);
 
     let amount = amount_view(t, tx.amount_minor, Some(&tx.currency));
     // The merchant's name leads when there is one; the bank's own text follows.
@@ -405,15 +418,20 @@ pub fn TxRow(
                                 </button>
                             }
                         })}
-                    <span class="source">{status}</span>
-                    <label class="rule-toggle" title=t.rule_toggle_title>
-                        <input
-                            type="checkbox"
-                            prop:checked=move || make_rule.get()
-                            on:change=move |ev| make_rule.set(event_target_checked(&ev))
-                        />
-                        {t.rule_toggle}
-                    </label>
+                    {status}
+                    {offer_rule
+                        .then(|| {
+                            view! {
+                                <label class="rule-toggle" title=t.rule_toggle_title>
+                                    <input
+                                        type="checkbox"
+                                        prop:checked=move || make_rule.get()
+                                        on:change=move |ev| make_rule.set(event_target_checked(&ev))
+                                    />
+                                    {t.rule_toggle}
+                                </label>
+                            }
+                        })}
                 </div>
             </td>
         </tr>

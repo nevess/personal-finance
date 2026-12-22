@@ -36,6 +36,10 @@ pub fn normalise_description(raw: &str) -> String {
 /// pattern without it means "recognised, but there is no merchant" (e.g. ATM).
 static SHAPES: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     [
+        // From the bank's API, the card is three digits and the columns are
+        // fixed: COMPRA MB CARTAO      529  <merchant, 20 wide><location>.
+        // The location can follow with no space, so the width is what counts.
+        r"^COMPRA\s+(?:MB\s*WAY\s+|MB\s+)?CARTAO\s+\d{3,4}\s{1,2}(?P<m>.{1,20})",
         // COMPRA MB CARTAO **** 111* LOJA   1000-001 CIDADE / COMPRA MBWAY CARTAO ****111* ...
         r"^COMPRA\s+(?:MB\s*WAY\s+|MB\s+)?CARTAO\s*(?:\*+\s*)+\d*\*?\s*(?P<m>.*)$",
         // PAGAMENTO BAIXO VALOR CARTAO **** **** ****222*
@@ -46,7 +50,8 @@ static SHAPES: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         // TRF IMEDIATA C/CARTAO (MBWAY)-APP TERCEIROS P/ NAME (or -APP PROPRIA: the bank's own app)
         r"^TRF\s+IMEDIATA\s+C/CARTAO\s+\(MB\s*WAY\)\S*\s+(?:TERCEIROS|PROPRIA)\s+P/\s*(?P<m>.*)$",
         // TRANSACAO VISA ORDEM CLIENTE CARTAO ****111* Revolut  9637 (card top-up)
-        r"^TRANSACAO\s+VISA\s+ORDEM\s+CLIENTE\s+CARTAO\s*(?:\*+\s*)+\d*\*?\s*(?P<m>.*?)(?:\s+\d{4})?\s*$",
+        // (from the API: ... CARTAO 529 Revolut 9637)
+        r"^TRANSACAO\s+VISA\s+ORDEM\s+CLIENTE\s+CARTAO\s*(?:(?:\*+\s*)+\d*\*?|\d{3,4}\s)\s*(?P<m>.*?)(?:\s+\d{4})?\s*$",
         // TRANSFERENCIA MBWAY PARA 912345678
         r"^TRANSFERENCIA\s+MB\s*WAY\s+(?:PARA|DE)\s+(?P<m>.*)$",
         // TRANSFERENCIA CONTA SERVICO DE 0006 1111 2222
@@ -112,6 +117,28 @@ mod tests {
         assert_eq!(m("COMPRA MB CARTAO **** 222* FARMACIA CENTRAL 1000-002 LISB").as_deref(), Some("FARMACIA CENTRAL"));
         assert_eq!(m("PAGAMENTO BAIXO VALOR CARTAO **** **** ****222*"), None);
         assert_eq!(m("LEVANTAMENTO MB CARTAO **** 111*"), None);
+    }
+
+    #[test]
+    fn card_purchases_from_the_bank_api() {
+        // Three card digits, then the merchant in a column 20 wide.
+        assert_eq!(m("COMPRA MB CARTAO      529  LOJA EXEMPLO        3000-001 COIM").as_deref(), Some("LOJA EXEMPLO"));
+        assert_eq!(
+            m("COMPRA MB CARTAO      326  FRUTAS EXEMPLO LDA  ESTRADA NACIO").as_deref(),
+            Some("FRUTAS EXEMPLO")
+        );
+        assert_eq!(
+            m("COMPRA MB CARTAO      529  A1 - CENTRO SHOP    LJ L-035 - LE").as_deref(),
+            Some("A1 - CENTRO SHOP")
+        );
+        // A name that fills the column runs straight into the location.
+        assert_eq!(
+            m("COMPRA MB CARTAO      529  RESTAURANTE EXEMPLOSN 22 RCH DRT").as_deref(),
+            Some("RESTAURANTE EXEMPLOS")
+        );
+        assert_eq!(m("COMPRA MBWAY CARTAO 529  Café Exemplo        LISBOA").as_deref(), Some("CAFE EXEMPLO"));
+        assert_eq!(m("TRANSACAO VISA ORDEM CLIENTE CARTAO 529 Revolut 0458").as_deref(), Some("REVOLUT"));
+        assert_eq!(m("PAGAMENTO BAIXO VALOR CARTAO 529"), None);
     }
 
     #[test]

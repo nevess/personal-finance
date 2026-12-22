@@ -3,7 +3,7 @@ use std::sync::Arc;
 use leptos::html::Input;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use pf_api::{EnableRule, RuleDraft, RulePreview, RuleUpdate, parse_amount_input};
+use pf_api::{EnableRule, Rule, RuleDraft, RulePreview, RuleUpdate, parse_amount_input};
 use uuid::Uuid;
 
 use crate::components::Loading;
@@ -38,7 +38,22 @@ pub fn RulesPage() -> impl IntoView {
         ctx.data_version.track();
         tauri::list_rules()
     });
-    let show_builtin = RwSignal::new(false);
+    // A transaction's "by rule" link names the rule to show: it is
+    // highlighted and scrolled to, with the built-in list opened if it is there.
+    let focused = RwSignal::new(ctx.rule_focus.get_untracked());
+    ctx.rule_focus.set(None);
+    let open_builtin = RwSignal::new(false);
+    Effect::new(move || {
+        let (Some(id), Some(Ok(list))) = (focused.get(), rules.get()) else { return };
+        if list.iter().any(|r| r.id == id && r.builtin) {
+            open_builtin.set(true);
+        }
+        request_animation_frame(move || {
+            if let Some(row) = document().get_element_by_id(&format!("rule-{id}")) {
+                row.scroll_into_view();
+            }
+        });
+    });
 
     // New-rule form.
     let pattern = RwSignal::new(String::new());
@@ -226,6 +241,94 @@ pub fn RulesPage() -> impl IntoView {
         });
     };
 
+    // One line of either table.
+    let row = move |r: Rule| {
+        let (id, builtin) = (r.id, r.builtin);
+        let draft = RuleDraft {
+            field: r.field.clone(),
+            op: r.op.clone(),
+            pattern: r.pattern.clone(),
+            direction: r.direction.clone(),
+            amount_min: r.amount_min,
+            amount_max: r.amount_max,
+            account_id: r.account_id,
+            category_id: r.category_id,
+            priority: r.priority,
+        };
+        let amount = match (r.amount_min, r.amount_max) {
+            (None, None) => String::new(),
+            (a, b) => format!(
+                "{} – {}",
+                a.map(|v| t.number(v)).unwrap_or_default(),
+                b.map(|v| t.number(v)).unwrap_or_default(),
+            ),
+        };
+        view! {
+            <tr
+            id=format!("rule-{id}")
+            class:disabled=!r.enabled
+            class:editing=move || editing.get() == Some(id)
+            class:focus=move || focused.get() == Some(id)
+        >
+                <td class="num">{r.priority}</td>
+                <td>{format!("{} {}", t.field_label(&r.field), t.op_label(&r.op))}</td>
+                <td><code>{r.pattern}</code></td>
+                <td>{t.direction_label(&r.direction)}</td>
+                <td>{amount}</td>
+                <td>{r.category}</td>
+                <td class="actions">
+                        {(!r.enabled).then(|| view! { <span class="tag">{t.tag_disabled}</span> })}
+                    {(!builtin)
+                        .then(|| {
+                            let draft = draft.clone();
+                            view! {
+                                <button class="ghost small" on:click=move |_| edit(id, draft.clone())>
+                                    {t.edit}
+                                </button>
+                            }
+                        })}
+                    {if r.enabled {
+                        view! {
+                            <button class="ghost small" on:click=move |_| delete(id, builtin, draft.clone())>
+                                {if builtin { t.disable } else { t.delete }}
+                            </button>
+                        }
+                            .into_any()
+                    } else {
+                        view! {
+                            <button class="ghost small" on:click=move |_| enable(id)>
+                                {t.enable}
+                            </button>
+                        }
+                            .into_any()
+                    }}
+                </td>
+            </tr>
+        }
+        .into_any()
+    };
+    let table = move |list: Vec<Rule>| {
+        view! {
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th scope="col" class="num">{t.col_priority}</th>
+                        <th scope="col">{t.col_when}</th>
+                        <th scope="col">{t.col_text}</th>
+                        <th scope="col">{t.col_direction}</th>
+                        <th scope="col">{t.col_amount}</th>
+                        <th scope="col">{t.col_category}</th>
+                        <th scope="col"></th>
+                    </tr>
+                </thead>
+                <tbody>{list.into_iter().map(row).collect_view()}</tbody>
+            </table>
+        }
+    };
+    // The user's own, and the ones that come with the app.
+    let split =
+        move || rules.get().and_then(Result::ok).map(|list| list.into_iter().partition::<Vec<Rule>, _>(|r| !r.builtin));
+
     view! {
         <header class="page-head">
             <div>
@@ -357,108 +460,24 @@ pub fn RulesPage() -> impl IntoView {
         </section>
 
         <section class="card">
-            <div class="card-head">
-                <h2>{t.rules_list}</h2>
-                <label class="check">
-                    <input
-                        type="checkbox"
-                        prop:checked=move || show_builtin.get()
-                        on:change=move |ev| show_builtin.set(event_target_checked(&ev))
-                    />
-                    {t.show_builtin}
-                </label>
-            </div>
+            <h2>{t.your_rules}</h2>
             {move || match rules.get() {
                 None => view! { <Loading /> }.into_any(),
                 Some(Err(e)) => view! { <p class="error-text">{e}</p> }.into_any(),
-                Some(Ok(list)) => {
-                    let list: Vec<_> = list.into_iter().filter(|r| show_builtin.get() || !r.builtin).collect();
-                    if list.is_empty() {
-                        return view! { <p class="muted">{t.no_rules}</p> }.into_any();
-                    }
-                    view! {
-                        <table class="data">
-                            <thead>
-                                <tr>
-                                    <th scope="col" class="num">{t.col_priority}</th>
-                                    <th scope="col">{t.col_when}</th>
-                                    <th scope="col">{t.col_text}</th>
-                                    <th scope="col">{t.col_direction}</th>
-                                    <th scope="col">{t.col_amount}</th>
-                                    <th scope="col">{t.col_category}</th>
-                                    <th scope="col"></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {list
-                                    .into_iter()
-                                    .map(|r| {
-                                        let (id, builtin) = (r.id, r.builtin);
-                                        let draft = RuleDraft {
-                                            field: r.field.clone(),
-                                            op: r.op.clone(),
-                                            pattern: r.pattern.clone(),
-                                            direction: r.direction.clone(),
-                                            amount_min: r.amount_min,
-                                            amount_max: r.amount_max,
-                                            account_id: r.account_id,
-                                            category_id: r.category_id,
-                                            priority: r.priority,
-                                        };
-                                        let amount = match (r.amount_min, r.amount_max) {
-                                            (None, None) => String::new(),
-                                            (a, b) => format!(
-                                                "{} – {}",
-                                                a.map(|v| t.number(v)).unwrap_or_default(),
-                                                b.map(|v| t.number(v)).unwrap_or_default(),
-                                            ),
-                                        };
-                                        view! {
-                                            <tr class:disabled=!r.enabled class:editing=move || editing.get() == Some(id)>
-                                                <td class="num">{r.priority}</td>
-                                                <td>{format!("{} {}", t.field_label(&r.field), t.op_label(&r.op))}</td>
-                                                <td><code>{r.pattern}</code></td>
-                                                <td>{t.direction_label(&r.direction)}</td>
-                                                <td>{amount}</td>
-                                                <td>{r.category}</td>
-                                                <td class="actions">
-                                                    {builtin.then(|| view! { <span class="tag">{t.tag_builtin}</span> })}
-                                                    {(!r.enabled).then(|| view! { <span class="tag">{t.tag_disabled}</span> })}
-                                                    {(!builtin)
-                                                        .then(|| {
-                                                            let draft = draft.clone();
-                                                            view! {
-                                                                <button class="ghost small" on:click=move |_| edit(id, draft.clone())>
-                                                                    {t.edit}
-                                                                </button>
-                                                            }
-                                                        })}
-                                                    {if r.enabled {
-                                                        view! {
-                                                            <button class="ghost small" on:click=move |_| delete(id, builtin, draft.clone())>
-                                                                {if builtin { t.disable } else { t.delete }}
-                                                            </button>
-                                                        }
-                                                            .into_any()
-                                                    } else {
-                                                        view! {
-                                                            <button class="ghost small" on:click=move |_| enable(id)>
-                                                                {t.enable}
-                                                            </button>
-                                                        }
-                                                            .into_any()
-                                                    }}
-                                                </td>
-                                            </tr>
-                                        }
-                                    })
-                                    .collect_view()}
-                            </tbody>
-                        </table>
-                    }
-                        .into_any()
-                }
+                Some(Ok(_)) => match split() {
+                    Some((mine, _)) if !mine.is_empty() => table(mine).into_any(),
+                    _ => view! { <p class="muted">{t.no_rules}</p> }.into_any(),
+                },
             }}
         </section>
+        <details class="card setup" open=move || open_builtin.get()>
+            <summary>
+                <h2>
+                    {move || fill(t.builtin_rules, &[("n", &split().map_or(0, |(_, builtin)| builtin.len()))])}
+                </h2>
+            </summary>
+            <p class="muted">{t.builtin_rules_hint}</p>
+            {move || split().map(|(_, builtin)| table(builtin))}
+        </details>
     }
 }

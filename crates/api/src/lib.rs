@@ -145,6 +145,17 @@ pub struct Transaction {
     /// For a transaction without a category: one to consider.
     #[serde(default)]
     pub suggestion: Option<Suggestion>,
+    /// The rule that chose the category, when one did.
+    #[serde(default)]
+    pub rule: Option<RuleRef>,
+}
+
+/// Which rule categorised a transaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleRef {
+    pub id: Uuid,
+    /// One that comes with the app, rather than one of the user's.
+    pub builtin: bool,
 }
 
 /// A category offered, never applied, for a transaction that has none.

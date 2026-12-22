@@ -216,7 +216,10 @@ strings! {
     matches,
     /// {n}
     manual_stay,
-    rules_list, show_builtin, no_rules, tag_builtin, tag_disabled, disable, delete,
+    your_rules, builtin_rules_hint, see_rule,
+    /// {n}
+    builtin_rules,
+    no_rules, tag_builtin, tag_disabled, disable, delete,
     match_description, match_merchant, match_type,
     op_contains, op_word, op_equals, op_starts_with, op_regex,
     dir_any, dir_debit, dir_credit,

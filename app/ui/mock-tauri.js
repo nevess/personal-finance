@@ -188,6 +188,8 @@
         return query.sort.descending ? -order : order;
       })
       .slice(0, query.limit || 2000)
+      // Which rule chose it: a built-in one, except the electricity bill (one of the user's).
+      .map((t) => (t.source === "rule" ? { ...t, rule: t.merchant === "EDP COMERCIAL-COMER" ? { id: uuid(5000), builtin: false } : { id: uuid(5001), builtin: true } } : t))
       // One made-up suggestion, to see how they look.
       .map((t) => (!t.category_id && t.merchant === "QUINTA DO ZE"
         ? { ...t, suggestion: { category_id: cat("Alimentação > Restauração").id, category: "Alimentação > Restauração", like: "TASCA DO ZE" } } : t)),

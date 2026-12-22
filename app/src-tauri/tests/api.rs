@@ -353,6 +353,12 @@ async fn editing_rules_and_accounts() {
     let rules = api::list_rules(&store).await.unwrap();
     let mine = rules.iter().find(|r| !r.builtin).unwrap();
 
+    // Each transaction says which rule chose its category: mine, or one that came with the app.
+    let listed = api::list_transactions(&store, dto::TxQuery { limit: 10, ..Default::default() }).await.unwrap();
+    let chosen_by = |text: &str| listed.iter().find(|t| t.description.contains(text)).unwrap().rule;
+    assert_eq!(chosen_by("QUINTA DO ZE"), Some(dto::RuleRef { id: mine.id, builtin: false }));
+    assert!(chosen_by("PINGO DOCE").is_some_and(|r| r.builtin));
+
     let changed = dto::RuleUpdate { id: mine.id, draft: draft("quinta do ze", category("Alimentação")) };
     api::update_rule(&store, changed).await.unwrap();
     assert_eq!(quinta().await.as_deref(), Some("Alimentação"));
